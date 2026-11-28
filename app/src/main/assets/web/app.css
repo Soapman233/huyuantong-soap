@@ -1,0 +1,265 @@
+:root{
+  --bg:#edf6ff;
+  --card:#ffffff;
+  --text:#0e1522;
+  --sub:#5a6b85;
+  --faint:rgba(14,21,34,.32);
+  --line:rgba(14,21,34,.10);
+  --rule:rgba(14,21,34,.06);
+  --accent:#2f6bee;
+  --accent-soft:#e9f1ff;
+  --danger:#d70015;
+  --shadow:0 2px 6px rgba(31,72,142,.05),0 14px 34px -10px rgba(31,72,142,.18);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%}
+body{
+  background:
+    radial-gradient(820px 520px at 2% -12%,rgba(96,170,255,.34),transparent 64%),
+    radial-gradient(620px 460px at 104% -4%,rgba(170,150,255,.22),transparent 62%),
+    linear-gradient(180deg,#fafdff 0%,#edf6ff 54%,#f5fbff 100%);
+  background-attachment:fixed;
+  color:var(--text);
+  font:400 15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+#app{display:flex;flex-direction:column;height:100%;width:100%;max-width:100%;overflow:hidden}
+#page{flex:1;overflow-y:auto;overflow-x:hidden;padding:0 14px calc(64px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch;min-width:0}
+#page > *{max-width:100%;min-width:0}
+
+/* ---------- 顶栏 ---------- */
+.head{display:flex;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top)) 0 10px}
+.head h1{font-size:22px;font-weight:700;margin:0;letter-spacing:-.3px}
+.head .sp{flex:1}
+.icon-btn{
+  width:34px;height:34px;border:0;border-radius:50%;background:var(--card);
+  box-shadow:var(--shadow);display:grid;place-items:center;color:var(--accent);cursor:pointer
+}
+.icon-btn:active{transform:scale(.94)}
+.icon-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- 卡片 ---------- */
+.card{
+  background:linear-gradient(180deg,#fff 0%,#fbfdff 100%);
+  border-radius:16px;box-shadow:var(--shadow);padding:16px;margin-bottom:12px
+}
+.card h2{font-size:15px;margin:0 0 10px;font-weight:650}
+.sub{color:var(--sub);font-size:13px;margin:0}
+.muted{color:var(--faint);font-size:12px}
+
+/* ---------- 表单 ---------- */
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12px;color:var(--sub);margin-bottom:6px;font-weight:500}
+.field input{
+  width:100%;height:46px;border:0;border-radius:12px;background:#f0f5fd;
+  padding:0 14px;font-size:16px;color:var(--text);outline:none;
+  border:1.5px solid transparent;transition:border-color .15s
+}
+.field input:focus{border-color:var(--accent);background:#fff}
+.btn{
+  width:100%;height:48px;border:0;border-radius:14px;background:var(--accent);
+  color:#fff;font-size:16px;font-weight:600;cursor:pointer;
+  box-shadow:0 8px 18px -8px rgba(47,107,238,.72)
+}
+.btn:active{transform:scale(.985);opacity:.92}
+.btn:disabled{opacity:.55;box-shadow:none}
+.btn.ghost{background:var(--accent-soft);color:var(--accent);box-shadow:none}
+.btn.danger{background:#fff0f0;color:var(--danger);box-shadow:none}
+
+/* ---------- 课表网格 ----------
+   用 CSS Grid 的 grid-row 跨行来放课块，而不是绝对定位。
+   绝对定位要求「格子实际高度 == 代码里假设的 52px」，
+   一旦行高被内容撑开或没撑满（真机字体不同就会），跨节的块就会错位。
+*/
+.wkbar{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+.wkbar button{
+  border:0;background:var(--card);box-shadow:var(--shadow);border-radius:10px;
+  height:32px;min-width:32px;padding:0 8px;color:var(--accent);font-weight:600;
+  cursor:pointer;flex:none;font-size:15px
+}
+.wkbar .t{flex:1;text-align:center;font-size:12.5px;color:var(--sub);font-weight:600;
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.grid{
+  display:grid;
+  grid-template-columns:26px repeat(7,minmax(0,1fr));
+  gap:1px;
+  width:100%;
+  font-size:10px;
+}
+.grid > *{min-width:0}
+
+/* 行：表头 1 行 + 12 个节次行，每行等高 */
+.dhead{
+  text-align:center;padding:5px 0 4px;color:var(--sub);font-weight:600;
+  line-height:1.2;font-size:10px
+}
+.dhead b{display:block;font-size:11.5px;color:var(--text)}
+.dhead i{display:block;font-style:normal;font-size:8.5px;color:var(--faint);margin-top:1px}
+.dhead.today b{color:var(--accent)}
+.dhead.today i{color:var(--accent);opacity:.75}
+.dhead.today{background:rgba(47,107,238,.08);border-radius:8px 8px 0 0}
+
+.pcol{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  color:var(--faint);font-size:9px;min-height:52px;line-height:1.3
+}
+.pcol b{font-size:10px;color:var(--sub)}
+.pcol i{font-style:normal;font-size:7.5px}
+.pcol.nowp b{color:var(--accent)}
+.pcol.nowp{background:rgba(47,107,238,.08);border-radius:8px}
+.cell{min-height:52px;border-radius:8px;position:relative;background:transparent}
+
+/* 正在上课的块 */
+.blk.live{box-shadow:inset 0 0 0 2.5px var(--accent),0 4px 14px -4px rgba(47,107,238,.5)}
+.blk.live .bn{color:var(--accent)}
+.liveTag{
+  position:absolute;top:2px;left:3px;background:var(--accent);color:#fff;
+  font-size:7px;line-height:1.4;border-radius:4px;padding:0 3px;font-weight:700
+}
+
+/* 翻页动画：整张表左右滑入 */
+.grid{animation:slidein .22s ease-out}
+@keyframes slidein{from{opacity:.35;transform:translateX(18px)}to{opacity:1;transform:none}}
+.grid.anim-prev{animation:slideinPrev .22s ease-out}
+@keyframes slideinPrev{from{opacity:.35;transform:translateX(-18px)}to{opacity:1;transform:none}}
+.cell.today{background:rgba(47,107,238,.05)}
+
+/* 课块直接 span 多行 */
+.blk{
+  border-radius:8px;padding:4px 4px;overflow:hidden;color:#12203a;
+  line-height:1.22;min-height:100%;display:flex;flex-direction:column;gap:1px
+}
+.blk .bn{font-size:10px;font-weight:650;word-break:break-word;flex:0 0 auto}
+.blk .br{font-size:8.5px;opacity:.72;word-break:normal;flex:0 0 auto}
+.blk .bt{font-size:8px;opacity:.62;flex:0 0 auto}
+.blk .par{
+  position:absolute;top:2px;right:2px;font-size:7px;line-height:1.3;
+  background:rgba(255,255,255,.8);border-radius:4px;padding:0 2px;font-weight:700
+}
+
+/* ---------- 列表 ---------- */
+.row{
+  display:flex;align-items:center;gap:10px;padding:11px 0;
+  border-bottom:.5px solid var(--rule)
+}
+.row:last-child{border-bottom:0}
+.row .main{flex:1;min-width:0}
+.row .t1{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .t2{font-size:12px;color:var(--sub);margin-top:2px}
+.row .val{font-size:16px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+.badge{
+  display:inline-block;font-size:11px;padding:2px 7px;border-radius:6px;
+  background:var(--accent-soft);color:var(--accent);font-weight:600
+}
+.badge.warn{background:#fff4e5;color:#b25e00}
+.badge.dim{background:#f0f2f5;color:var(--sub)}
+
+/* ---------- 状态 ---------- */
+.empty{text-align:center;padding:52px 24px;color:var(--sub)}
+.empty .ico{font-size:40px;margin-bottom:12px;opacity:.5}
+.empty h3{margin:0 0 6px;font-size:16px;color:var(--text)}
+.empty p{margin:0 0 20px;font-size:13px;line-height:1.6}
+
+/* ---------- TabBar（航院通式：图标+小字） ---------- */
+#tabbar{
+  position:fixed;left:0;right:0;bottom:0;display:flex;
+  background:rgba(255,255,255,.94);backdrop-filter:blur(16px);
+  border-top:.5px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom);z-index:20
+}
+#tabbar button{
+  flex:1;height:56px;border:0;background:none;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  color:var(--faint);cursor:pointer;padding:6px 0
+}
+#tabbar button svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tabbar button span{font-size:10px;font-weight:600;letter-spacing:.5px}
+#tabbar button.on{color:var(--accent)}
+#tabbar button.on svg{stroke-width:2.2}
+
+/* ---------- Toast ---------- */
+#toast{
+  position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));
+  transform:translate(-50%,10px);background:rgba(20,28,45,.94);color:#fff;
+  padding:10px 18px;border-radius:12px;font-size:13px;max-width:82vw;text-align:center;
+  opacity:0;pointer-events:none;transition:all .22s;z-index:99
+}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+.skeleton{
+  background:linear-gradient(90deg,#eef3fb 25%,#f7fafd 50%,#eef3fb 75%);
+  background-size:200% 100%;animation:sk 1.2s infinite;border-radius:8px
+}
+@keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* ---------- 服务页 ---------- */
+.linkrow{cursor:pointer;margin:0 -6px;padding:12px 6px;border-radius:10px}
+.linkrow:active{background:rgba(47,107,238,.06)}
+.semoji{width:34px;height:34px;border-radius:10px;background:var(--accent-soft);
+  display:grid;place-items:center;font-size:17px;flex:none}
+.chev{color:var(--faint);font-size:20px;font-weight:300;padding-left:4px}
+
+.appgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:4px}
+.appitem{
+  border:0;background:#f0f5fd;border-radius:14px;padding:12px 4px;
+  display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer
+}
+.appitem:active{transform:scale(.95)}
+.appitem .ae{font-size:22px;line-height:1}
+.appitem .an{font-size:11px;color:var(--sub);font-weight:600}
+
+.hintbox{
+  margin-top:12px;padding:10px 12px;border-radius:10px;
+  background:#f7f9fc;color:var(--sub);font-size:12px;line-height:1.55
+}
+
+.netbar{
+  border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:12.5px;line-height:1.5;
+  display:flex;flex-direction:column;gap:3px
+}
+.netbar.ok{background:#e8f6ee;color:#1c6b43}
+.netbar.warn{background:#fff4e5;color:#8a4b00}
+.netbar b{font-weight:650}
+.netbar span{opacity:.85;font-size:11.5px}
+
+/* 学习页：顶部切换条 + 可折叠学期分组 */
+.segbar{
+  display:flex;gap:6px;margin-bottom:12px;background:rgba(255,255,255,.7);
+  padding:4px;border-radius:12px
+}
+.segbar button{
+  flex:1;height:38px;border:0;border-radius:9px;background:transparent;
+  font-size:13.5px;font-weight:600;color:var(--sub);cursor:pointer
+}
+.segbar button.on{background:var(--accent);color:#fff;box-shadow:0 6px 14px -6px rgba(47,107,238,.55)}
+
+.sechead{
+  display:flex;align-items:center;gap:8px;padding:4px 0 10px;cursor:pointer
+}
+.sechead .fold{color:var(--faint);font-size:14px;padding-left:6px}
+.secbody{border-top:.5px solid var(--rule);padding-top:4px}
+
+.mini-btn{
+  border:0;background:var(--accent-soft);color:var(--accent);
+  border-radius:8px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer
+}
+.mini-btn.danger{background:#ffe8ef;color:var(--danger)}
+
+/* 消息设置选项 pill：等宽大按钮 */
+.opt-pill{
+  flex:1 1 calc(50% - 8px);
+  min-width:120px;
+  padding:12px 10px !important;
+  font-size:14px !important;
+  border-radius:12px !important;
+  text-align:center;
+  background:#EEF3FE !important;
+  color:var(--accent) !important;
+  transition:all .15s;
+}
+/* 选中态：底色变主题蓝、文字变白 */
+.opt-pill.on{
+  background:var(--accent) !important;
+  color:#fff !important;
+}

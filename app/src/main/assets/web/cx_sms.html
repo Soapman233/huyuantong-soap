@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>安全验证</title>
+<script src="https://captcha.chaoxing.com/load.min.js"></script>
+<style>
+  body{margin:0;background:#f4f6fb;font-family:system-ui,-apple-system,sans-serif;
+       display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh}
+  #tip{color:#5a6b85;font-size:14px;margin-bottom:12px}
+  #captcha{width:300px}
+  #st{color:#2f6bee;font-size:13px;margin-top:14px;min-height:20px}
+</style>
+</head>
+<body>
+  <div id="tip">请完成滑块验证，验证通过后验证码将自动发送</div>
+  <div id="captcha"></div>
+  <div id="st">加载验证码…</div>
+<script>
+var PHONE = null;
+// App 注入手机号
+function setPhone(p){ PHONE = p; }
+
+try {
+  initCXCaptcha({
+    captchaId: 'GcXX5vewqE7DezKGlyvleKCnkTglvGpL',
+    element: '#captcha',
+    mode: 'embedded',
+    language: 'CN',
+    type: 'textclick',
+    onVerify: function (err, data) {
+      if (err || !PHONE) return;
+      document.getElementById('st').textContent = '验证通过，正在发送验证码…';
+      fetch('https://passport2.chaoxing.com/num/phonecode?phone=' + PHONE +
+            '&code=&type=1&needcode=false&countrycode=86&validate=' +
+            encodeURIComponent(data.validate) + '&fid=0',
+            { method: 'GET' })
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          try {
+            var j = JSON.parse(t);
+            if (j.result) {
+              document.getElementById('st').textContent = '验证码已发送，请回 App 填写';
+              if (window.Native && Native.notifySmsSent) Native.notifySmsSent('sent');
+              setTimeout(function(){ document.getElementById('st').textContent = '完成后可直接关闭此页'; }, 1200);
+            } else {
+              document.getElementById('st').textContent = '发送失败：' + (j.msg || '未知');
+            }
+          } catch (e) {
+            document.getElementById('st').textContent = '响应异常：' + t.slice(0, 80);
+          }
+        })
+        .catch(function (e) {
+          document.getElementById('st').textContent = '网络错误';
+        });
+    }
+  }, function onload(){ document.getElementById('st').textContent = '请滑动完成验证'; },
+     function onerror(){ document.getElementById('st').textContent = '验证组件加载失败，检查网络'; });
+} catch (e) {
+  document.getElementById('st').textContent = '初始化失败：' + e.message;
+}
+</script>
+</body>
+</html>
