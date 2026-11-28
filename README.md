@@ -31,6 +31,11 @@
 - RemoteViews 卡片式小组件（RemoteViews 兼容性适配）
 - R8 混淆（keep JS 桥 + kotlinx.serialization），release 包 2.4 MB
 
+## 下载安装
+
+- 最新安装包：[湖院通 1.6.1 (APK)](https://github.com/qingfeng72307/huyuantong/releases/latest)
+- 全部版本见 [Releases](https://github.com/qingfeng72307/huyuantong/releases)
+
 ## 构建
 
 ```
