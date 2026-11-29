@@ -11,8 +11,8 @@ android {
         applicationId = "com.hzu.campus"
         minSdk = 24
         targetSdk = 34
-        versionCode = 83
-        versionName = "1.6.5"
+        versionCode = 84
+        versionName = "1.6.6"
     }
 
     buildTypes {

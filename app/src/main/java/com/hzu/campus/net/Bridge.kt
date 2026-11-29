@@ -732,19 +732,18 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         return updater ?: UpdateChecker(ctx.applicationContext).also { updater = it }
     }
 
-    /** 检查更新：有新版返回清单信息；已是最新抛 UP_TO_DATE 由前端展示 */
+    /** 检查更新：有新版返回清单信息；已是最新/网络失败都以 JSON 标记返回（不抛，让前端统一处理） */
     private fun updCheck(): String {
-        try {
+        return try {
             val info = updater().check()
-            return updateInfoJson(info)
+            updateInfoJson(info)
         } catch (e: UpdateChecker.UpdateException) {
-            if (e.kind == UpdateChecker.UpdateException.Kind.UP_TO_DATE) throw e
-            // 网络/解析失败 → JS 端 WebView fetch 兜底（返回 null 让前端走 fetchFallback）
-            return """{"jsFallback":true}"""
+            if (e.kind == UpdateChecker.UpdateException.Kind.UP_TO_DATE) """{"upToDate":true}"""
+            else """{"jsFallback":true}"""
         }
     }
 
-    /** JS fetch 到的清单文本 → 解析并比较，返回与 updCheck 相同结构 */
+    /** JS fetch 到的清单文本 → 解析并比较。已是最新返回 {"upToDate":true}，有新版返回清单信息 */
     private fun updCheckRemote(body: String): String {
         val o = Json.parseToJsonElement(body).jsonObject
         val text = o["text"]?.jsonPrimitive?.contentOrNull
@@ -754,9 +753,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         val localCode = ctx.packageManager.getPackageInfo(ctx.packageName, 0).let {
             if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else it.versionCode
         }
-        if (info.code <= localCode) {
-            throw UpdateChecker.UpdateException(UpdateChecker.UpdateException.Kind.UP_TO_DATE, "已是最新版本")
-        }
+        if (info.code <= localCode) return """{"upToDate":true}"""
         return updateInfoJson(info)
     }
 

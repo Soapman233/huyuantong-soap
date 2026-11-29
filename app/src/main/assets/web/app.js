@@ -2512,11 +2512,15 @@
       var hint = document.getElementById('updHint');
       if (hint) hint.textContent = '检查中…';
       checkUpdate().then(function (d) {
+        if (d && d.upToDate) {
+          if (hint) hint.textContent = '已是最新版本';
+          return;
+        }
         showUpdateDialog(d, true);
         if (hint) hint.textContent = '发现新版本 v' + d.version;
       }).catch(function (e) {
-        if (hint) hint.textContent = e.kind === 'upd' ? '已是最新版本' : '检查失败，稍后再试';
-        if (e.kind !== 'upd') toast(e.message || '检查失败');
+        if (hint) hint.textContent = '检查失败，稍后再试';
+        toast(e.message || '检查失败');
       });
     };
     native('/cacheInfo').then(function (d) {
@@ -2574,17 +2578,16 @@
    * 校验失败给浏览器兜底链接。
    */
   /**
-   * 检查更新统一入口：先原生 OkHttp 拉；原生失败返回 jsFallback 时，
-   * 由 WebView 直接 fetch 清单文本再交原生解析比较（双重网络栈，最大化成功率）。
-   * manual=true 时 UP_TO_DATE 也算正常结果（返回 null，由调用方提示"已是最新"）。
+   * 检查更新统一入口。
+   * 返回：{version,code,notes...}=有新版 | {upToDate:true}=已是最新 | reject=真失败
    */
   function checkUpdate() {
     return api('/updCheck', {}).then(function (d) {
+      if (d && d.upToDate) return d;
       if (d && d.jsFallback) return fetchManifestFallback();
       return d;
-    }).catch(function (e) {
-      if (e.kind === 'upd') throw e;          // 已是最新：原样抛给调用方
-      return fetchManifestFallback();         // 其它错误也走兜底
+    }).catch(function () {
+      return fetchManifestFallback();
     });
   }
 
@@ -2594,7 +2597,7 @@
   ];
   function fetchManifestFallback() {
     var tryOne = function (i) {
-      if (i >= MANIFEST_URLS.length) return Promise.reject(new Error('两个地址都取不到清单'));
+      if (i >= MANIFEST_URLS.length) return Promise.reject(new Error('网络不通，取不到更新清单'));
       return fetch(MANIFEST_URLS[i], { cache: 'no-store' }).then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.text();
@@ -3430,7 +3433,7 @@
       localStorage.setItem('updLastCheck', today);
       setTimeout(function () {
         checkUpdate().then(function (d) {
-          showUpdateDialog(d, false);
+          if (d && !d.upToDate) showUpdateDialog(d, false);
         }).catch(function () { });   // 自动检查完全静默
       }, 4000);   // 开屏 4 秒后再查，避免抢首屏
     })();

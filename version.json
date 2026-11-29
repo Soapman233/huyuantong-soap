@@ -1,13 +1,13 @@
 {
   "name": "湖院通",
-  "version": "1.6.5",
-  "code": 83,
-  "size": 2533370,
-  "sha256": "f2c7b87743bbf5d599d3906976e417cb337efffed441ee9f0c4558f4d47a5446",
-  "apkUrl": "https://cnb.cool/qingfeng723/huyuantong/-/git/raw/master/dl/huyuantong-1.6.5.apk",
+  "version": "1.6.6",
+  "code": 84,
+  "size": 2533246,
+  "sha256": "d038d8fd4980d61f33f93028ccdc060dafb7e57a8b1bb3b4bbd48cb59071dcef",
+  "apkUrl": "https://cnb.cool/qingfeng723/huyuantong/-/git/raw/master/dl/huyuantong-1.6.6.apk",
   "notes": [
-    "修复：部分网络下检查更新失败 — 原生拉取失败时自动改用 WebView 网络栈兜底",
-    "延长检查更新超时（20s 连接 / 30s 读取），弱网更稳",
-    "手动 + 每天自动检查更新逻辑不变"
+    "修复：已是最新版本时误报「两个地址都取不到清单」的问题",
+    "手动检查更新现在会明确显示「已是最新版本」",
+    "网络确实不通时的错误提示更准确"
   ]
 }
