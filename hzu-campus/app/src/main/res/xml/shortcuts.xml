@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="schedule"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_schedule"
+        android:shortcutShortLabel="@string/shortcut_schedule"
+        android:shortcutLongLabel="@string/shortcut_schedule_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.hzu.campus"
+            android:targetClass="com.hzu.campus.ui.MainActivity">
+            <extra android:name="page" android:value="schedule" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="study"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_study"
+        android:shortcutShortLabel="@string/shortcut_study"
+        android:shortcutLongLabel="@string/shortcut_study_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.hzu.campus"
+            android:targetClass="com.hzu.campus.ui.MainActivity">
+            <extra android:name="page" android:value="study" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="services"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_services"
+        android:shortcutShortLabel="@string/shortcut_services"
+        android:shortcutLongLabel="@string/shortcut_services_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.hzu.campus"
+            android:targetClass="com.hzu.campus.ui.MainActivity">
+            <extra android:name="page" android:value="services" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="me"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_me"
+        android:shortcutShortLabel="@string/shortcut_me"
+        android:shortcutLongLabel="@string/shortcut_me_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.hzu.campus"
+            android:targetClass="com.hzu.campus.ui.MainActivity">
+            <extra android:name="page" android:value="me" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 更新包 FileProvider 路径：对应 UpdateChecker 里 getExternalFilesDir/updates 目录 -->
+<paths>
+    <external-files-path
+        name="apk"
+        path="updates/" />
+</paths>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">湖院通</string>
+    <string name="widget_desc">今日课表</string>
+    <string name="shortcut_schedule">课表</string>
+    <string name="shortcut_schedule_long">打开课表</string>
+    <string name="shortcut_study">学习</string>
+    <string name="shortcut_study_long">作业与考试</string>
+    <string name="shortcut_services">服务</string>
+    <string name="shortcut_services_long">校内网站与生活服务</string>
+    <string name="shortcut_me">我的</string>
+    <string name="shortcut_me_long">账号与设置</string>
+    <string name="widget_next_desc">显示下一节课的名称和时间</string>
+</resources>

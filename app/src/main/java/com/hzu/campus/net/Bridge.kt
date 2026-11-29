@@ -70,6 +70,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         val yxy = YxyClient()
         val qz = QzClient()
         val ujing = UjingClient()
+        private var updater: UpdateChecker? = null
     }
 
     private fun reply(cb: String, json: String) {
@@ -138,6 +139,11 @@ class Bridge(private val ctx: Context, private val web: WebView) {
                         "/ujingLogin" -> ujingLogin(body)
                         "/ujingUnbind" -> { CredStore.ujingToken = null; CredStore.ujingPhone = null; ujing.setToken(null); ujingStatusJson() }
                         "/ujingWaterStats" -> ujingWaterStats(body)
+                        "/updCheck" -> updCheck()
+                        "/updCheckRemote" -> updCheckRemote(body)
+                        "/updDownload" -> updDownload()
+                        "/updProgress" -> updProgress(body)
+                        "/updInstall" -> updInstall()
                         else -> throw IllegalArgumentException("未知接口 $path")
                     }
                 }
@@ -718,6 +724,69 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             .putString("ujing_stats_cache", json)
             .putLong("ujing_stats_at", System.currentTimeMillis()).apply()
         return json
+    }
+
+    // ---------------- 应用内检查更新 ----------------
+
+    private fun updater(): UpdateChecker {
+        return updater ?: UpdateChecker(ctx.applicationContext).also { updater = it }
+    }
+
+    /** 检查更新：有新版返回清单信息；已是最新抛 UP_TO_DATE 由前端展示 */
+    private fun updCheck(): String {
+        try {
+            val info = updater().check()
+            return updateInfoJson(info)
+        } catch (e: UpdateChecker.UpdateException) {
+            if (e.kind == UpdateChecker.UpdateException.Kind.UP_TO_DATE) throw e
+            // 网络/解析失败 → JS 端 WebView fetch 兜底（返回 null 让前端走 fetchFallback）
+            return """{"jsFallback":true}"""
+        }
+    }
+
+    /** JS fetch 到的清单文本 → 解析并比较，返回与 updCheck 相同结构 */
+    private fun updCheckRemote(body: String): String {
+        val o = Json.parseToJsonElement(body).jsonObject
+        val text = o["text"]?.jsonPrimitive?.contentOrNull
+            ?: throw IllegalArgumentException("缺少清单文本")
+        val info = updater().parseManifestText(text)
+            ?: throw UpdateChecker.UpdateException(UpdateChecker.UpdateException.Kind.PARSE, "清单格式不对")
+        val localCode = ctx.packageManager.getPackageInfo(ctx.packageName, 0).let {
+            if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else it.versionCode
+        }
+        if (info.code <= localCode) {
+            throw UpdateChecker.UpdateException(UpdateChecker.UpdateException.Kind.UP_TO_DATE, "已是最新版本")
+        }
+        return updateInfoJson(info)
+    }
+
+    private fun updateInfoJson(info: UpdateChecker.UpdateInfo): String = buildJsonObject {
+        put("version", info.version)
+        put("code", info.code)
+        put("notes", JsonArray(info.notes.map { JsonPrimitive(it) }))
+    }.toString()
+
+    /** 发起下载，返回任务 id */
+    private fun updDownload(): String {
+        val info = updater().check()
+        val id = updater().enqueueDownload(info)
+        return buildJsonObject { put("id", id) }.toString()
+    }
+
+    /** 查询下载进度：0~100 / -1 无进度 / -2 失败 */
+    private fun updProgress(body: String): String {
+        val o = Json.parseToJsonElement(body).jsonObject
+        val id = o["id"]?.jsonPrimitive?.longOrNull ?: throw IllegalArgumentException("缺少 id")
+        return buildJsonObject { put("progress", updater().downloadProgress(id)) }.toString()
+    }
+
+    /** 校验 + 拉起安装器 */
+    private fun updInstall(): String {
+        val ok = updater().verifyAndInstall()
+        return buildJsonObject {
+            put("ok", ok)
+            if (!ok) put("fallback", updater().downloadUrlFallback())
+        }.toString()
     }
 
     // ---------------- 易校园（水电余额） ----------------

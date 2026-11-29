@@ -1,0 +1,187 @@
+package com.hzu.campus.ui
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.os.Bundle
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebChromeClient
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import com.hzu.campus.net.Bridge
+import com.hzu.campus.net.UiBridge
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var web: WebView
+    private var pendingExit = false
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this)
+        setContentView(web)
+
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            textZoom = 100
+        }
+        web.webViewClient = WebViewClient()
+
+        // 🔴 必须：WebView 默认不实现 confirm()/alert()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onJsConfirm(
+                view: WebView, url: String?, message: String?, result: android.webkit.JsResult
+            ): Boolean {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message ?: "")
+                    .setPositiveButton("确定") { _, _ -> result.confirm() }
+                    .setNegativeButton("取消") { _, _ -> result.cancel() }
+                    .setOnCancelListener { result.cancel() }
+                    .show()
+                return true
+            }
+
+            override fun onJsAlert(
+                view: WebView, url: String?, message: String?, result: android.webkit.JsResult
+            ): Boolean {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message ?: "")
+                    .setPositiveButton("好的") { _, _ -> result.confirm() }
+                    .show()
+                return true
+            }
+
+            // 🔴 <input type=file> 支持：手动作业加图片用（相册选图）
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: android.webkit.ValueCallback<Array<android.net.Uri>>,
+                fileChooserParams: FileChooserParams
+            ): Boolean {
+                pendingFileCb?.onReceiveValue(null)   // 上一个未完成的回调先清掉
+                pendingFileCb = filePathCallback
+                val intent = fileChooserParams.createIntent().apply {
+                    addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                try {
+                    startActivityForResult(intent, 3002)
+                } catch (e: android.content.ActivityNotFoundException) {
+                    pendingFileCb = null
+                    Toast.makeText(this@MainActivity, "没有可用的相册应用", Toast.LENGTH_SHORT).show()
+                    return false
+                }
+                return true
+            }
+        }
+
+        // 两个桥：数据（Bridge）+ 导航/本地能力（UiBridge）
+        web.addJavascriptInterface(Bridge(this, web), "Android")
+        web.addJavascriptInterface(UiBridge(this, web), "Native")
+        // 返回键协调桥：JS 决定"退二级页"还是"退 App"
+        web.addJavascriptInterface(object : Any() {
+            @JavascriptInterface
+            fun exitApp() {
+                runOnUiThread {
+                    // 🔴 提示只弹一次：pendingExit 已 true 时不再重复 Toast
+                    if (pendingExit) {
+                        finishAffinity()
+                    } else {
+                        pendingExit = true
+                        Toast.makeText(this@MainActivity,
+                            "再按一次退出", Toast.LENGTH_SHORT).show()
+                        web.postDelayed({ pendingExit = false }, 1600)
+                    }
+                }
+            }
+        }, "Back")
+
+        web.loadUrl("file:///android_asset/web/index.html")
+
+        // 长按图标快捷方式：?page=study 等直达对应板块（航院通 hyt_page 同款）
+        intent?.getStringExtra("page")?.let { page ->
+            web.postDelayed({
+                web.evaluateJavascript("window.__setTab && window.__setTab('$page')", null)
+            }, 600)
+        }
+        handleNewIntent(intent)
+
+        // Android 13+ 通知权限：启动时申请一次（上课提醒需要）
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2001)
+        }
+    }
+
+    /**
+     * 返回键：WebView 有历史先回退；
+     * 否则问 JS 是否在二级页 —— 是则回一级页，否则退 App。
+     */
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        WebLoginLauncher.onResult(this, requestCode, resultCode)
+        // 图片选择结果：转 base64 回传 JS（手动作业备注图片）
+        if (requestCode == 3002) {
+            val cb = pendingFileCb
+            pendingFileCb = null
+            if (cb != null) {
+                val uris = if (resultCode == RESULT_OK && data?.data != null) {
+                    arrayOf(data.data!!)
+                } else null
+                if (uris != null) {
+                    try {
+                        val bytes = contentResolver.openInputStream(uris[0])?.use { it.readBytes() }
+                        if (bytes != null && bytes.size <= 3 * 1024 * 1024) {
+                            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                            web.evaluateJavascript(
+                                "window.__imgPicked && window.__imgPicked('data:image/jpeg;base64,$b64')", null
+                            )
+                        } else {
+                            Toast.makeText(this, "图片太大（限 3MB）", Toast.LENGTH_SHORT).show()
+                            cb.onReceiveValue(null)
+                        }
+                    } catch (e: Exception) {
+                        Toast.makeText(this, "读取图片失败", Toast.LENGTH_SHORT).show()
+                        cb.onReceiveValue(null)
+                    }
+                } else {
+                    cb.onReceiveValue(null)
+                }
+            }
+        }
+    }
+
+    private var pendingFileCb: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleNewIntent(intent)
+    }
+
+    private fun handleNewIntent(i: Intent?) {
+        val page = i?.getStringExtra("page") ?: return
+        if (::web.isInitialized) {
+            web.evaluateJavascript("window.__setTab && window.__setTab('$page')", null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (::web.isInitialized && web.canGoBack()) {
+            web.goBack()
+            return
+        }
+        web.evaluateJavascript("window.__back && window.__back()", null)
+    }
+}

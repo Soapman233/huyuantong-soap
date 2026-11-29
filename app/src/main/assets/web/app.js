@@ -681,8 +681,16 @@
     };
     var del = mask.querySelector('#delCustom');
     if (del) del.onclick = function () {
-      maybeDeleteCustom(s.courseName, s.weekday);
+      var cur = loadCustom();
+      var ci = cur.findIndex(function (x) {
+        return x.courseName === s.courseName && x.weekday === s.weekday && x.start === s.start;
+      });
+      if (ci >= 0) { cur.splice(ci, 1); saveCustom(cur); }
+      pushWidgetData();
       mask.remove();
+      toast('已删除');
+      state.tt = null;
+      loadTimetable(true);
     };
   }
 
@@ -1981,8 +1989,8 @@
         weekday: c.weekday,
         start: c.start,
         end: c.end,
-        weeks: c.weeks || [],
-        custom: true
+        weeks: c.weeks || []
+        // 不带 custom:true —— 缓存只存教务课表，自定义课由 JS 端实时合并
       });
     });
     if (!base.length && !custom.length) return;   // 都没有就不推
@@ -1995,6 +2003,101 @@
     catch (e) { return []; }
   }
   function saveCustomWorks(list) { localStorage.setItem(CUSTOM_WORK_KEY, JSON.stringify(list)); }
+
+  /**
+   * 自由文本 → 时间戳。支持：
+   *  2025-12-30 15:00 / 12-30 15:00 / 12/30 / 12月30日15点 / 30日 20:00
+   *  今天/明天/后天/大后天 [+ 早上/上午/中午/下午/晚上] [+ 3点/3点半/15:00/3点05]
+   *  周一~周日 [+ 同上时间词]
+   * 认不出返回 null（调用方提示换写法）。
+   */
+  function parseDueText(str) {
+    if (!str) return null;
+    str = str.trim().replace(/：/g, ':');
+    var now = new Date();
+    var Y = now.getFullYear(), Mo = now.getMonth(), D = now.getDate();
+    var base = null;          // 日期部分
+    var hh = null, mm = 0;    // 时间部分
+    var m;
+
+    // 相对词：今天/明天/后天/大后天
+    m = str.match(/大后天|后天|明天|今天/);
+    if (m) {
+      var off = { '今天': 0, '明天': 1, '后天': 2, '大后天': 3 }[m[0]];
+      var d0 = new Date(Y, Mo, D + off);
+      base = [d0.getFullYear(), d0.getMonth() + 1, d0.getDate()];
+      str = str.replace(m[0], ' ');
+    }
+    // 星期：周X / 星期X / 礼拜X（本周未过→本周，已过→下周）
+    m = str.match(/(?:周|星期|礼拜)\s*([一二三四五六日天末])/);
+    if (m && !base) {
+      var wmap = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 0, '天': 0, '末': 6 };
+      var target = wmap[m[1]];
+      var cur = now.getDay();
+      var diff = (target - cur + 7) % 7;
+      if (diff === 0) diff = 7;
+      var d1 = new Date(Y, Mo, D + diff);
+      base = [d1.getFullYear(), d1.getMonth() + 1, d1.getDate()];
+      str = str.replace(m[0], ' ');
+    }
+
+    // 时间词：下午/晚上 → +12；中午/上午不加（中午12点半=12:30）
+    var hasPm = /下午|晚上|傍晚|今晚/.test(str);
+    var hasNoon = /中午/.test(str);
+    m = str.match(/(\d{1,2})\s*[:：点时]\s*(半|\d{1,2})?/);
+    if (m) {
+      hh = +m[1];
+      if (m[2] === '半') mm = 30;
+      else if (m[2]) mm = +m[2];
+      if (hh <= 11 && hasPm) hh += 12;   // 下午3点→15点；中午12点保持12
+      if (hh > 23) hh = 23;
+      str = str.replace(m[0], ' ');
+    } else if (hasPm) {
+      // "晚上"没给钟点 → 默认 20:00
+      hh = 20; mm = 0;
+    } else if (hasNoon) {
+      hh = 12; mm = 0;   // "中午"没给钟点 → 12:00
+    }
+
+    // 绝对日期：2025-12-30 / 12-30 / 12/30 / 12月30日 / 30日
+    if (!base) {
+      m = str.match(/(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})/);
+      if (m) base = [+m[1], +m[2], +m[3]];
+    }
+    if (!base) {
+      m = str.match(/(\d{1,2})[-/月.](\d{1,2})/);
+      if (m) {
+        var mo2 = +m[1], da2 = +m[2];
+        if (mo2 >= 1 && mo2 <= 12 && da2 >= 1 && da2 <= 31) {
+          var cand = new Date(Y, mo2 - 1, da2);
+          if (cand.getTime() < now.getTime() - 180 * 86400000) cand = new Date(Y + 1, mo2 - 1, da2);  // 已过半年→明年
+          base = [cand.getFullYear(), mo2, da2];
+        }
+      }
+    }
+    if (!base) {
+      m = str.match(/(\d{1,2})\s*日/);
+      if (m) {
+        var da3 = +m[1];
+        if (da3 >= 1 && da3 <= 31) {
+          var cand2 = new Date(Y, Mo, da3);
+          if (cand2.getTime() < now.getTime()) cand2 = new Date(Y, Mo + 1, da3);  // 本月已过→下月
+          base = [cand2.getFullYear(), cand2.getMonth() + 1, da3];
+        }
+      }
+    }
+    // 只有钟点没有日期："15:00" → 今天还没到算今天，过了算明天
+    if (!base && hh != null) {
+      var cand3 = new Date(Y, Mo, D);
+      if (cand3.getTime() + hh * 3600000 + mm * 60000 <= now.getTime()) cand3 = new Date(Y, Mo, D + 1);
+      base = [cand3.getFullYear(), cand3.getMonth() + 1, cand3.getDate()];
+    }
+
+    if (!base) return null;
+    var out = new Date(base[0], base[1] - 1, base[2], hh == null ? 23 : hh, mm, 0);
+    if (isNaN(out.getTime())) return null;
+    return out.getTime();
+  }
 
   /** 截止倒计时："3天2小时后截止" / "5小时后截止" / "已过期" */
   function dueWord(ts) {
@@ -2225,7 +2328,7 @@
             '<h2 style="margin:0 0 14px;font-size:18px">添加作业</h2>' +
             '<div class="field"><label>作业内容</label><input id="mwTitle" placeholder="如：交读书报告"></div>' +
             '<div class="field"><label>备注（可选）</label><input id="mwNote" placeholder="补充说明"></div>' +
-            '<div class="field"><label>截止时间</label><input id="mwDue" type="datetime-local"></div>' +
+            '<div class="field"><label>截止时间（可手输，如 明天下午3点 / 12-30 15:00 / 12月30日 / 周五 20:00；留空=不提醒）</label><input id="mwDue" placeholder="自由填写，自动识别"></div>' +
             '<button class="btn" id="mwSave">添加</button>' +
             '<button class="btn ghost" id="mwCancel" style="margin-top:10px">取消</button>' +
           '</div></div>'
@@ -2236,13 +2339,15 @@
       mask.querySelector('#mwSave').onclick = function () {
         var title = mask.querySelector('#mwTitle').value.trim();
         if (!title) { toast('内容要填'); return; }
-        var dueV = mask.querySelector('#mwDue').value;
-        var due = dueV ? new Date(dueV).getTime() : 0;
+        var dueV = mask.querySelector('#mwDue').value.trim();
+        var due = parseDueText(dueV);
+        if (dueV && due === null) { toast('没认出这个时间，换种写法试试'); return; }
         var cur = loadCustomWorks();
-        cur.push({ title: title, note: mask.querySelector('#mwNote').value.trim(), due: due });
+        cur.push({ title: title, note: mask.querySelector('#mwNote').value.trim(), due: due || 0 });
         saveCustomWorks(cur);
         mask.remove();
-        toast('已添加');
+        toast(due ? '已添加，' + new Date(due).toLocaleString('zh-CN', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) + ' 提醒'
+                 : '已添加（不限时）');
         render();
       };
     };
@@ -2375,6 +2480,11 @@
             '<div class="t2" id="cacheSize2">计算中…</div></div>' +
           '<div class="chev">›</div>' +
         '</div>' +
+        '<div class="row linkrow" id="goCheckUpdate">' +
+          '<div class="main"><div class="t1">检查更新</div>' +
+            '<div class="t2" id="updHint">点击检查新版本</div></div>' +
+          '<div class="chev">›</div>' +
+        '</div>' +
       '</div>'
     ));
     document.getElementById('goAccounts').onclick = function () { drawAccounts(); };
@@ -2396,6 +2506,17 @@
       }).catch(function (e) {
         toast(e.message || '清理失败');
         if (t) t.textContent = '未知';
+      });
+    };
+    document.getElementById('goCheckUpdate').onclick = function () {
+      var hint = document.getElementById('updHint');
+      if (hint) hint.textContent = '检查中…';
+      checkUpdate().then(function (d) {
+        showUpdateDialog(d, true);
+        if (hint) hint.textContent = '发现新版本 v' + d.version;
+      }).catch(function (e) {
+        if (hint) hint.textContent = e.kind === 'upd' ? '已是最新版本' : '检查失败，稍后再试';
+        if (e.kind !== 'upd') toast(e.message || '检查失败');
       });
     };
     native('/cacheInfo').then(function (d) {
@@ -2445,6 +2566,120 @@
       });
     };
 
+  }
+
+  /**
+   * 更新弹窗：notes 列表 + 下载进度 + 以后再说（只跳过当前版本）。
+   * 航院通同款交互：下载在自己页面内显示进度，完成后拉起安装器；
+   * 校验失败给浏览器兜底链接。
+   */
+  /**
+   * 检查更新统一入口：先原生 OkHttp 拉；原生失败返回 jsFallback 时，
+   * 由 WebView 直接 fetch 清单文本再交原生解析比较（双重网络栈，最大化成功率）。
+   * manual=true 时 UP_TO_DATE 也算正常结果（返回 null，由调用方提示"已是最新"）。
+   */
+  function checkUpdate() {
+    return api('/updCheck', {}).then(function (d) {
+      if (d && d.jsFallback) return fetchManifestFallback();
+      return d;
+    }).catch(function (e) {
+      if (e.kind === 'upd') throw e;          // 已是最新：原样抛给调用方
+      return fetchManifestFallback();         // 其它错误也走兜底
+    });
+  }
+
+  var MANIFEST_URLS = [
+    'https://cnb.cool/qingfeng723/huyuantong/-/git/raw/master/version.json',
+    'https://cnb.cool/qingfeng723/huyuantong/-/git/raw/main/version.json'
+  ];
+  function fetchManifestFallback() {
+    var tryOne = function (i) {
+      if (i >= MANIFEST_URLS.length) return Promise.reject(new Error('两个地址都取不到清单'));
+      return fetch(MANIFEST_URLS[i], { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      }).then(function (text) {
+        return api('/updCheckRemote', { text: text });
+      }).catch(function () { return tryOne(i + 1); });
+    };
+    return tryOne(0);
+  }
+
+  function showUpdateDialog(d, manual) {
+    // 「以后再说」跳过的版本：手动检查时仍显示，每天自动检查时不再打扰
+    var skipped = localStorage.getItem('updSkip');
+    if (skipped === d.version && !manual) return;
+
+    var old = document.getElementById('updDialog');
+    if (old) old.remove();
+    var mask = el(
+      '<div id="updDialog" style="position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:999;' +
+        'display:flex;align-items:flex-end;justify-content:center">' +
+        '<div style="background:#fff;border-radius:18px 18px 0 0;padding:20px 20px 26px;width:100%;max-width:480px">' +
+          '<div style="font-size:18px;font-weight:700;margin-bottom:4px">发现新版本 v' + esc(d.version) + '</div>' +
+          '<div class="muted" style="margin-bottom:12px">更新内容：</div>' +
+          '<div style="max-height:180px;overflow-y:auto">' +
+            (d.notes || []).map(function (n) {
+              return '<div style="font-size:14px;line-height:1.8;color:var(--text)">· ' + esc(n) + '</div>';
+            }).join('') +
+          '</div>' +
+          '<div id="updProg" class="muted" style="margin-top:12px;font-size:13px;min-height:18px"></div>' +
+          '<div style="display:flex;gap:10px;margin-top:12px">' +
+            '<button class="btn ghost" id="updLater" style="flex:1">以后再说</button>' +
+            '<button class="btn" id="updGo" style="flex:2">立即更新</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+    document.body.appendChild(mask);
+    mask.querySelector('#updLater').onclick = function () {
+      localStorage.setItem('updSkip', d.version);
+      mask.remove();
+    };
+    mask.querySelector('#updGo').onclick = function () {
+      var go = this;
+      var prog = mask.querySelector('#updProg');
+      go.disabled = true; go.textContent = '准备下载…';
+      api('/updDownload', {}).then(function (r) {
+        var id = r.id;
+        var timer = setInterval(function () {
+          api('/updProgress', { id: id }).then(function (p) {
+            if (p.progress === 100) {
+              clearInterval(timer);
+              prog.textContent = '校验安装包…';
+              api('/updInstall', {}).then(function (ri) {
+                mask.remove();
+                if (ri.ok) {
+                  toast('正在打开安装程序');
+                } else {
+                  // 校验失败/拉起失败：浏览器兜底
+                  if (ri.fallback) {
+                    window.Native && window.Native.openBrowser
+                      ? window.Native.openBrowser(ri.fallback)
+                      : location.href = ri.fallback;
+                  }
+                  toast('安装校验未通过，已改用浏览器下载');
+                }
+              }).catch(function () {
+                mask.remove(); toast('安装失败，请稍后重试');
+              });
+            } else if (p.progress === -2) {
+              clearInterval(timer);
+              go.disabled = false; go.textContent = '重新下载';
+              prog.textContent = '下载失败，请检查网络后重试';
+            } else if (p.progress >= 0) {
+              prog.textContent = '下载中 ' + p.progress + '%';
+              go.textContent = p.progress + '%';
+            } else {
+              prog.textContent = '下载中…';
+            }
+          }).catch(function () { });
+        }, 800);
+      }).catch(function (e) {
+        go.disabled = false; go.textContent = '立即更新';
+        toast(e.message || '下载发起失败');
+      });
+    };
   }
 
   /** 账号管理二级页：教务 + 学习通 + 解绑 */
@@ -2563,11 +2798,17 @@
       }
     }).catch(function () { });
     document.getElementById('btnUnbind').onclick = function () {
-      if (!confirm('解除绑定会清掉本机保存的学号密码和缓存数据。')) return;
+      if (!confirm('解除绑定会清掉本机保存的教务账密和课表缓存。\n手动添加的作业和自定义课程会保留。')) return;
       var btn = document.getElementById('btnUnbind');
       btn.disabled = true; btn.textContent = '正在解除…';
       api('/unbind').then(function () {
         state.tt = null; state.grades = null; state.exams = null; state.status = null;
+        // 备份学期起始日：解绑清掉原生设置后，重绑时用它恢复，自定义课周次不跳变
+        try {
+          if (TERM_START) {
+            localStorage.setItem('term_backup_v1', JSON.stringify({ termStart: TERM_START, termWeeks: TERM_WEEKS || 19 }));
+          }
+        } catch (e3) { }
         TERM_START = null; TERM_WEEKS = 19;
         toast('已解除绑定');
         loadStatus().then(function () { drawMe(); });
@@ -2919,6 +3160,8 @@
       '<div class="field"><label>开始节次</label><input id="cmStart" type="number" min="1" max="12" value="1"></div>' +
       '<div class="field"><label>结束节次</label><input id="cmEnd" type="number" min="1" max="12" value="2"></div>' +
       '<div class="field"><label>地点（可选）</label><input id="cmRoom" placeholder="如：5-101"></div>' +
+      '<div class="field"><label>教师（可选）</label><input id="cmTeacher" placeholder="授课教师"></div>' +
+      '<div class="field"><label>备注（可选）</label><input id="cmNote" placeholder="备注"></div>' +
       '<div class="field"><label>周次（如 1-16；留空=每周）</label><input id="cmWeeks" placeholder="每周"></div>' +
       '<button class="btn" id="cmAdd">添加到课表</button>' +
       '<div class="hintbox" style="margin-top:12px">自定义课程保存在本机，教务重新同步不会清除。</div>' +
@@ -2991,7 +3234,10 @@
 
       var list = loadCustom();
       list.push({
-        courseName: name, teacher: '', classroom: room,
+        courseName: name,
+        teacher: document.getElementById('cmTeacher').value.trim(),
+        note: document.getElementById('cmNote').value.trim(),
+        classroom: room,
         weekday: day, start: start, end: end,
         weeks: weeks, rawZcd: rawW, parity: 'NONE',
         credit: '', courseType: '自定义'
@@ -3089,12 +3335,22 @@
       state.status = d;
       TERM_START = d.termStart || null;
       TERM_WEEKS = d.termWeeks || 19;
+      // 解绑重绑后：原生丢了学期设置，用解绑前备份的恢复（保周次显示稳定）
+      if (!d.termStart) {
+        try {
+          var bk = JSON.parse(localStorage.getItem('term_backup_v1') || 'null');
+          if (bk && bk.termStart) { TERM_START = bk.termStart; TERM_WEEKS = bk.termWeeks || 19; }
+        } catch (e) { }
+      }
     }).catch(function () { });
   }
 
   function loadTimetable(force) {
     if (state.tt && !force) { drawSchedule(); return; }
     api('/timetable', {}).then(function (d) {
+      // 缓存里可能带着以前"烤"进去的自定义槽位（custom:true），一律丢弃；
+      // 自定义课由 loadCustom() 实时提供，避免删除后仍显示的僵尸块
+      d.slots = (d.slots || []).filter(function (x) { return !x.custom; });
       state.tt = d;
       pushWidgetData();   // 教务课表到手，合并自定义课推给小部件
       if (state.tab === 'schedule') drawSchedule();
@@ -3166,6 +3422,18 @@
         }
       }).catch(function () { });
     }
+    // 每天首次打开：静默检查一次更新（localStorage 记日期，发现新版弹窗）
+    // 失败完全静默 —— 不弹"检查失败"，不打扰使用
+    (function () {
+      var today = new Date().toISOString().slice(0, 10);
+      if (localStorage.getItem('updLastCheck') === today) return;
+      localStorage.setItem('updLastCheck', today);
+      setTimeout(function () {
+        checkUpdate().then(function (d) {
+          showUpdateDialog(d, false);
+        }).catch(function () { });   // 自动检查完全静默
+      }, 4000);   // 开屏 4 秒后再查，避免抢首屏
+    })();
   });
 
   // 预览/自动化测试出口（App 内无副作用，仅切 tab）

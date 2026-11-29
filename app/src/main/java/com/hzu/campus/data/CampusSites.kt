@@ -59,8 +59,8 @@ object CampusSites {
         ),
         Site(
             name = "体测查看",
-            url = "https://tyqc.zjhzu.edu.cn/",
-            desc = "体测成绩查询 · 仅体测期间开放",
+            url = "https://tyqc.zjhzu.edu.cn/h5",
+            desc = "体测成绩查询",
             emoji = "🏃",
             needLogin = false
         ),

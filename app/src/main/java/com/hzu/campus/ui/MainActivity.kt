@@ -33,6 +33,9 @@ class MainActivity : AppCompatActivity() {
             useWideViewPort = true
             loadWithOverviewMode = true
             textZoom = 100
+            // file:// 页面 fetch/XHR 任意 https 源（检查更新 JS 兜底用；仅本 App 私有页面，风险可控）
+            @SuppressLint("SetJavaScriptEnabled")
+            allowUniversalAccessFromFileURLs = true
         }
         web.webViewClient = WebViewClient()
 
