@@ -51,11 +51,23 @@ jobs:
             throw 'Android SDK Platform 34 or Build Tools 34.0.0 is missing.'
           }
 
-      - name: Build Debug APK and run offline tests
+      - name: Build Debug APK and run unit tests
         shell: pwsh
         run: |
           $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
           & $wrapper --no-daemon :app:assembleDebug :app:testDebugUnitTest `
+            --tests 'com.hzu.campus.WeekParserTest' `
+            --tests 'com.hzu.campus.RealDataTest' `
+            --tests 'com.hzu.campus.QzClientTest'
+
+      # Dependencies are already resolved above, so the suite must also pass
+      # without network access. --rerun forces a real execution instead of
+      # replaying a cached test result.
+      - name: Verify unit tests run offline
+        shell: pwsh
+        run: |
+          $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
+          & $wrapper --no-daemon --offline :app:testDebugUnitTest --rerun `
             --tests 'com.hzu.campus.WeekParserTest' `
             --tests 'com.hzu.campus.RealDataTest' `
             --tests 'com.hzu.campus.QzClientTest'
