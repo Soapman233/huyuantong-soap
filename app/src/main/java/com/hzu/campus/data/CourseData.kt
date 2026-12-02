@@ -21,14 +21,26 @@ object CourseData {
     }
     fun official(raw: String?): JsonObject {
         val old = runCatching { Json.parseToJsonElement(raw ?: "{}").jsonObject }.getOrDefault(JsonObject(emptyMap()))
-        // Old updateWidgetData wrote unmarked custom rows into tt_cache. Those rows
-        // lack courseCode; official rows retained that field in this legacy format.
         val rows = (old["slots"] as? JsonArray ?: JsonArray(emptyList())).filter { row ->
             val o = row as? JsonObject ?: return@filter false
-            o["custom"]?.jsonPrimitive?.booleanOrNull != true &&
-                (!old.containsKey("customUpdated") || o.containsKey("courseCode"))
+            (o["custom"] as? JsonPrimitive)?.booleanOrNull != true
         }
         return JsonObject(old + ("slots" to JsonArray(rows)))
+    }
+    /** Remove only identifiable legacy custom rows, preserving ambiguous official data. */
+    fun migrateOfficial(raw: String?, custom: String): String? {
+        if (raw == null) return null
+        val old = official(raw)
+        if (!old.containsKey("customUpdated")) return old.toString()
+        fun signature(row: JsonElement): TimetableCache.Slot? =
+            parse(buildJsonObject { put("slots", JsonArray(listOf(row))) }.toString())
+                .singleOrNull()?.let { it.copy(id = "", weeks = it.weeks.sorted()) }
+        val known = Json.parseToJsonElement(custom).jsonArray.mapNotNull { signature(it) }.toSet()
+        val rows = old["slots"]!!.jsonArray.filter { row ->
+            val o = row.jsonObject
+            o.containsKey("courseCode") || signature(row)?.let { it !in known } != false
+        }
+        return JsonObject((old - "customUpdated") + ("slots" to JsonArray(rows))).toString()
     }
     fun compose(officialJson: String?, custom: String?): String {
         val old = official(officialJson)

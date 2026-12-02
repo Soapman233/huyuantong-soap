@@ -42,8 +42,16 @@ class TimetableDataTest {
     @Test fun legacyMixedCacheDoesNotResurrectDeletedCustomCourses() {
         val official = course.dropLast(1) + ",\"courseCode\":\"MATH\"}"
         val legacy = """{"customUpdated":1,"slots":[$official,$course]}"""
-        assertEquals(1, CourseData.parse(CourseData.compose(legacy, "[]")).size)
-        assertEquals(2, CourseData.parse(CourseData.compose(legacy, "[$course]")).size)
+        val migrated = CourseData.migrateOfficial(legacy, "[$course]")
+        assertEquals(1, CourseData.parse(CourseData.compose(migrated, "[]")).size)
+        assertEquals(2, CourseData.parse(CourseData.compose(migrated, "[$course]")).size)
+    }
+    @Test fun migrationPreservesLegacyOfficialRowsWithoutCourseCode() {
+        val custom = course.replace("数学", "手动课程")
+        val legacy = """{"customUpdated":1,"slots":[$course,$custom]}"""
+        val migrated = CourseData.migrateOfficial(legacy, "[$custom]")
+        assertEquals("数学", CourseData.parse(migrated).single().courseName)
+        assertEquals(2, CourseData.parse(CourseData.migrateOfficial(legacy, "[]")).size)
     }
     @Test fun malformedRowDoesNotHideOtherCourses() {
         assertEquals(1, CourseData.parse("""{"slots":[null,{},$course,{"start":13}]}""").size)

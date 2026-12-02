@@ -48,6 +48,27 @@ object ClassReminder {
         return true
     }
 
+    fun cancelCourseNotifications(ctx: Context) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.activeNotifications.filter { it.tag?.startsWith("reminder_sent_") == true }
+            .forEach { nm.cancel(it.tag, it.id) }
+    }
+
+    /** Explicit diagnostic; never changes real-course delivery markers. */
+    fun testNotification(ctx: Context): Boolean {
+        ensureChannel(ctx)
+        if (!hasPermission(ctx)) return false
+        return runCatching {
+            val notification = NotificationCompat.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("湖院通 · 测试提醒")
+                .setContentText("通知发送成功；实际课程提醒还需要确认学期和调度权限。")
+                .setAutoCancel(true).build()
+            post(ctx, "reminder_test", 0, notification)
+            true
+        }.getOrDefault(false)
+    }
+
     fun checkAndNotify(ctx: Context): Boolean = synchronized(com.hzu.campus.data.CourseState.lock) {
         ensureChannel(ctx)
         if (!CredStore.reminderEnabled || !hasPermission(ctx) || !CredStore.termConfirmed) return false
@@ -62,6 +83,11 @@ object ClassReminder {
         var sent = false
         for (slot in ReminderPolicy.due(slots, weekday, week, minute, lead)) {
             val key = com.hzu.campus.data.ReminderPlan.key(slot, day)
+            // Honor markers written by the previous version during same-day upgrades.
+            if (CredStore.raw.getBoolean("notified_${day}_${slot.start}_${slot.courseName}", false)) {
+                CredStore.raw.edit().putBoolean(key, true).apply()
+                continue
+            }
             val start = NextClass.PERIOD_START_MIN[slot.start - 1]
             val next = NextClass.Next(slot.courseName, slot.classroom, start, start - minute, slot.start)
             val delivered = deliveryGate.deliver(
@@ -70,7 +96,8 @@ object ClassReminder {
                 markSent = {
                     val edit = CredStore.raw.edit()
                     CredStore.raw.all.keys.filter {
-                        it.startsWith("notified_") || (it.startsWith("reminder_sent_") && !it.startsWith("reminder_sent_${day}_"))
+                        (it.startsWith("notified_") && !it.startsWith("notified_${day}_")) ||
+                            (it.startsWith("reminder_sent_") && !it.startsWith("reminder_sent_${day}_"))
                     }.forEach { edit.remove(it) }
                     edit.putBoolean(key, true).apply()
                 }
@@ -102,6 +129,14 @@ object ClassReminder {
             .setContentIntent(pi)
             .build()
 
-        NotificationManagerCompat.from(ctx).notify(key, 1, n)
+        post(ctx, key, 1, n)
+    }
+
+    private fun post(ctx: Context, tag: String, id: Int, notification: android.app.Notification) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            throw SecurityException("Notification permission is not granted")
+        }
+        NotificationManagerCompat.from(ctx).notify(tag, id, notification)
     }
 }

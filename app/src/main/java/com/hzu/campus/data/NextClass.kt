@@ -40,6 +40,7 @@ object NextClass {
             else -> cal.get(Calendar.DAY_OF_WEEK) - 1
         }
         val week = currentWeekOf(termStart)
+        if (week !in 1..CredStore.termWeeks) return null
         val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
 
         val slots = CourseData.parse(cacheJson).filter { it.weekday == dow && week in it.weeks }
@@ -52,7 +53,7 @@ object NextClass {
             val endIdx = (s.end - 1).coerceIn(0, PERIOD_END_MIN.size - 1)
             if (nowMin >= PERIOD_END_MIN[endIdx]) continue
             val until = startMin - nowMin
-            if (best == null || startMin < best!!.startMinOfDay) {
+            if (best == null || startMin < best.startMinOfDay) {
                 best = Next(s.courseName, s.classroom, startMin, until, s.start)
             }
         }

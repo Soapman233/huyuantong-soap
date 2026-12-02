@@ -64,9 +64,8 @@ class TodayWidget : AppWidgetProvider() {
                 Calendar.SUNDAY -> 7
                 else -> cal.get(Calendar.DAY_OF_WEEK) - 1
             }
-            val weekOffset = if (dow == 1 && dayOffset > 0) week + 1 else week
             return try {
-                TimetableCache.slotsForDay(dow, weekOffset)
+                TimetableCache.slotsForDay(dow, week)
             } catch (_: Throwable) { emptyList() }
         }
 
@@ -91,7 +90,6 @@ class TodayWidget : AppWidgetProvider() {
             val v = RemoteViews(ctx.packageName, R.layout.widget_today)
 
             val cal = com.hzu.campus.data.TermCalendar.calendar()
-            val week = TimetableCache.currentWeek(CredStore.termStart)
             val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
             val lastEndMin = 20 * 60 + 10
             val todayDone = nowMin >= lastEndMin
@@ -106,7 +104,7 @@ class TodayWidget : AppWidgetProvider() {
             }
             val prefix = if (dayOffset == 1) "明日课程预告/" else "今天/"
             v.setTextViewText(R.id.w_date, "$prefix${dowNames[dowShow - 1]}")
-            val weekShow = if (dayOffset == 1 && dowShow == 1) week + 1 else week
+            val weekShow = if (CredStore.termConfirmed) com.hzu.campus.data.TermCalendar.week(CredStore.termStart, showCal.timeInMillis) else 0
             v.setTextViewText(R.id.w_week, if (CredStore.termConfirmed) "第$weekShow 周" else "待确认学期")
 
             val pi = PendingIntent.getActivity(

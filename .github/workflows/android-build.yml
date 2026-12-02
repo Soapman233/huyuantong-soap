@@ -32,6 +32,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Verify WebView reminder logic
+        run: node --test scripts/reminder-ui.test.cjs
+
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Prepare Android SDK packages
@@ -58,7 +65,11 @@ jobs:
           & $wrapper --no-daemon :app:assembleDebug :app:testDebugUnitTest `
             --tests 'com.hzu.campus.WeekParserTest' `
             --tests 'com.hzu.campus.RealDataTest' `
-            --tests 'com.hzu.campus.QzClientTest'
+            --tests 'com.hzu.campus.QzClientTest' `
+            --tests 'com.hzu.campus.ReminderPolicyTest' `
+            --tests 'com.hzu.campus.TimetableDataTest' `
+            --tests 'com.hzu.campus.ReminderPlanTest' `
+            --tests 'com.hzu.campus.SyncPolicyTest'
 
       # Dependencies are already resolved above, so the suite must also pass
       # without network access. --rerun forces a real execution instead of
@@ -70,7 +81,11 @@ jobs:
           & $wrapper --no-daemon --offline :app:testDebugUnitTest --rerun `
             --tests 'com.hzu.campus.WeekParserTest' `
             --tests 'com.hzu.campus.RealDataTest' `
-            --tests 'com.hzu.campus.QzClientTest'
+            --tests 'com.hzu.campus.QzClientTest' `
+            --tests 'com.hzu.campus.ReminderPolicyTest' `
+            --tests 'com.hzu.campus.TimetableDataTest' `
+            --tests 'com.hzu.campus.ReminderPlanTest' `
+            --tests 'com.hzu.campus.SyncPolicyTest'
 
       - name: Upload unit test reports
         if: ${{ always() }}

@@ -83,14 +83,15 @@
   }
 
   /** Browsing defaults to week one; reminders require a confirmed calendar. */
-  function currentWeek() {
-    if (!TERM_START || !(state.status && state.status.termConfirmed)) return 1;
+  function actualWeek() {
+    if (!TERM_START || !(state.status && state.status.termConfirmed)) return 0;
     var start = Date.parse(TERM_START + 'T00:00:00+08:00');
     var campusNow = new Date(Date.now() + 8 * 3600000);
     var today = Date.UTC(campusNow.getUTCFullYear(), campusNow.getUTCMonth(), campusNow.getUTCDate()) - 8 * 3600000;
     var w = Math.floor((today - start) / (7 * 86400000)) + 1;
-    return isNaN(w) || w < 1 ? 1 : w;
+    return isNaN(w) ? 0 : w;
   }
+  function currentWeek() { return Math.max(1, actualWeek()); }
 
   /** 实际可翻的最大周次：取「学期总周数」和数据里最大周次的最大值 */
   function maxWeek() {
@@ -104,7 +105,7 @@
     return Math.max(m, currentWeek());
   }
 
-  function todayWeekday() { var d = new Date().getDay(); return d === 0 ? 7 : d; }
+  function todayWeekday() { var d = new Date(Date.now() + 8 * 3600000).getUTCDay(); return d === 0 ? 7 : d; }
 
   // ---------------- 配色 ----------------
   var PALETTE = [
@@ -289,8 +290,8 @@
   function hmMin(hhmm) { var a = hhmm.split(':'); return (+a[0]) * 60 + (+a[1]); }
   /** 当前处于第几节（不在任何一节内返回 0） */
   function nowPeriod() {
-    var d = new Date();
-    var m = d.getHours() * 60 + d.getMinutes();
+    var d = new Date(Date.now() + 8 * 3600000);
+    var m = d.getUTCHours() * 60 + d.getUTCMinutes();
     for (var i = 0; i < PERIODS.length; i++) {
       if (m >= hmMin(PERIODS[i].s) && m <= hmMin(PERIODS[i].e)) return i + 1;
     }
@@ -326,6 +327,11 @@
       return;
     }
 
+    if (!(state.status && state.status.termConfirmed)) {
+      var calibration = el('<div class="hintbox">学期尚未确认，当前仅供按周浏览，课程提醒已暂停。<button class="mini-btn">确认学期</button></div>');
+      calibration.querySelector('button').onclick = drawTermSettings;
+      p.appendChild(calibration);
+    }
     // 周切换
     var bar = el(
       '<div class="wkbar">' +
@@ -342,19 +348,17 @@
 
     // 网格：显式 12 行，表头占第 1 行
     var cols = ['一', '二', '三', '四', '五', '六', '日'];
-    var twd = todayWeekday(), curW = currentWeek();
+    var twd = todayWeekday(), curW = actualWeek();
     var PD = PERIODS;
-    // 本周 7 天的真实日期（从周一开始）
+    // Use the confirmed campus calendar for every displayed week.
     var weekDates = [];
-    (function () {
-      var mon = new Date(); mon.setHours(0, 0, 0, 0);
-      var dow = mon.getDay() === 0 ? 7 : mon.getDay();
-      mon.setDate(mon.getDate() - (dow - 1));
-      for (var i = 0; i < 7; i++) {
-        var d = new Date(mon); d.setDate(mon.getDate() + i);
-        weekDates.push((d.getMonth() + 1) + '/' + d.getDate());
+    if (TERM_START && state.status && state.status.termConfirmed) {
+      var startAt = Date.parse(TERM_START + 'T00:00:00+08:00');
+      for (var di = 0; di < 7; di++) {
+        var campusDate = new Date(startAt + ((w - 1) * 7 + di) * 86400000 + 8 * 3600000);
+        weekDates.push((campusDate.getUTCMonth() + 1) + '/' + campusDate.getUTCDate());
       }
-    })();
+    }
 
     var html = '<div class="grid">';
 
@@ -362,14 +366,7 @@
     html += '<div class="dhead"></div>';
     for (var i = 0; i < 7; i++) {
       var isToday = (w === curW && (i + 1) === twd);
-      var offset = (w - curW) * 7;
-      var dateStr = weekDates[i];
-      if (offset !== 0) {
-        var dd = new Date(); dd.setHours(0, 0, 0, 0);
-        var dow0 = dd.getDay() === 0 ? 7 : dd.getDay();
-        dd.setDate(dd.getDate() - (dow0 - 1) + i + offset);
-        dateStr = (dd.getMonth() + 1) + '/' + dd.getDate();
-      }
+      var dateStr = weekDates[i] || '待校准';
       html += '<div class="dhead' + (isToday ? ' today' : '') + '" ' +
               'style="grid-column:' + (i + 2) + ';grid-row:1">' +
               '<b>' + cols[i] + '</b><i>' + dateStr + '</i></div>';
@@ -442,7 +439,6 @@
                 return x.courseName === s.courseName && x.weekday === s.weekday && x.start === s.start;
               });
               if (ci >= 0) { cur.splice(ci, 1); saveCustom(cur); }
-              pushWidgetData();
               state.tt = null;
               loadTimetable();
               toast('已删除');
@@ -523,7 +519,10 @@
     catch (e) { return []; }
   }
   var customSaveQueue = Promise.resolve();
+  var customRevision = 0;
   function saveCustom(list) {
+    customRevision++;
+    localStorage.setItem('custom_courses_dirty', '1');
     list.forEach(function (c) {
       if (!c.id) c.id = 'custom-' + Date.now() + '-' + Math.random().toString(36).slice(2);
       c.custom = true;
@@ -532,10 +531,13 @@
     pushWidgetData();
   }
   function restoreCustom() {
-    return customSaveQueue.then(function () {
+    var revision = customRevision;
+    var ready = localStorage.getItem('custom_courses_dirty') === '1' ? pushWidgetData() : customSaveQueue;
+    return ready.then(function () {
+      if (localStorage.getItem('custom_courses_dirty') === '1') return null;
       return api('/customCourses', { legacy: loadCustom() });
     }).then(function (list) {
-      localStorage.setItem(CUSTOM_KEY, JSON.stringify(list));
+      if (list && revision === customRevision) localStorage.setItem(CUSTOM_KEY, JSON.stringify(list));
     });
   }
 
@@ -633,12 +635,12 @@
       });
       if (ci >= 0) {
         cur[ci] = {
+          id: cur[ci].id, custom: true,
           courseName: name, teacher: s0.teacher || '', classroom: room,
           weekday: s0.weekday, start: start, end: end,
           weeks: weeks, rawZcd: rawW, parity: 'NONE', credit: '', courseType: '自定义'
         };
         saveCustom(cur);
-        pushWidgetData();
         mask.remove();
         toast('已保存');
         state.tt = null;
@@ -695,7 +697,6 @@
         return x.courseName === s.courseName && x.weekday === s.weekday && x.start === s.start;
       });
       if (ci >= 0) { cur.splice(ci, 1); saveCustom(cur); }
-      pushWidgetData();
       mask.remove();
       toast('已删除');
       state.tt = null;
@@ -1979,9 +1980,11 @@
 
   /** Serialize writes so quick edits cannot be overwritten by an older request. */
   function pushWidgetData() {
-    var snapshot = loadCustom();
+    var snapshot = loadCustom(), revision = customRevision;
     customSaveQueue = customSaveQueue.then(function () {
-      return api('/updateWidgetData', { customSlots: snapshot });
+      return api('/updateWidgetData', { customSlots: snapshot }).then(function () {
+        if (revision === customRevision) localStorage.removeItem('custom_courses_dirty');
+      });
     }).catch(function (e) { toast(e.message || '自定义课程尚未同步到提醒，请重试'); });
     return customSaveQueue;
   }
@@ -2983,6 +2986,10 @@
   }
 
 
+  window.__reminderResume = function () {
+    if (subPage === 'msgset') drawMsgSettings();
+  };
+
   /** 消息设置（二级页）：同步间隔 + 上课提醒 */
   function drawMsgSettings() {
     subPage = 'msgset';
@@ -3007,13 +3014,14 @@
     var card = el('<div class="card"><p class="sub">读取中…</p></div>');
     p.appendChild(card);
     api('/msgSettings', {}).then(function (d) {
+      if (subPage !== 'msgset') return;
       card.innerHTML = '';
 
       // —— 同步间隔 ——
       var s1 = el(
         '<div style="margin-bottom:16px">' +
           '<div class="t1" style="font-size:14px;font-weight:600;margin-bottom:8px">数据自动同步</div>' +
-          '<p class="sub" style="margin-bottom:10px">教务课表/成绩/考试、学习通作业、趣智、易校园、U净按此间隔自动同步到缓存；手动刷新不受影响。</p>' +
+          '<p class="sub" style="margin-bottom:10px">后台按所选间隔尝试同步教务课表，需要网络，系统可能延迟；每次打开模式不在后台同步。手动刷新不受限制。</p>' +
           '<div id="syncOpts" style="display:flex;gap:8px;flex-wrap:wrap"></div>' +
         '</div>'
       );
@@ -3027,8 +3035,8 @@
           syncBox.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
           b.classList.add('on');
           api('/msgSettings', { syncIntervalMin: +o[0] }).then(function () {
-            toast('同步间隔已设为：' + o[1]);
-          }).catch(function (e) { toast(e.message || '保存失败'); });
+            toast('同步间隔已设为：' + o[1]); drawMsgSettings();
+          }).catch(function (e) { toast(e.message || '保存失败'); drawMsgSettings(); });
         };
         syncBox.appendChild(b);
       });
@@ -3051,11 +3059,58 @@
           remBox.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
           b.classList.add('on');
           api('/msgSettings', { reminderLeadMin: +o[0] }).then(function () {
-            toast('上课提醒已设为提前 ' + o[0] + ' 分钟');
-          }).catch(function (e) { toast(e.message || '保存失败'); });
+            toast('上课提醒已设为提前 ' + o[0] + ' 分钟'); drawMsgSettings();
+          }).catch(function (e) { toast(e.message || '保存失败'); drawMsgSettings(); });
         };
         remBox.appendChild(b);
       });
+      var toggle = el('<button class="btn" style="margin-top:12px">' + (d.reminderEnabled ? '关闭上课提醒' : '开启上课提醒') + '</button>');
+      toggle.onclick = function () {
+        toggle.disabled = true;
+        api('/msgSettings', { reminderEnabled: !d.reminderEnabled }).then(drawMsgSettings)
+          .catch(function (e) { toast(e.message || '保存失败'); toggle.disabled = false; });
+      };
+      s2.appendChild(toggle);
+      function timeLabel(at) { return at ? new Date(at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) + '（北京时间）' : '暂无'; }
+      var stateText = !d.reminderEnabled ? '提醒已关闭' :
+        !d.termConfirmed ? '待确认学期：请在学期设置中确认第一周，确认前不发送课程提醒。' :
+        !d.notificationsAllowed ? '通知未开启：请允许应用通知，并开启「上课提醒」通知渠道。' :
+        d.scheduleMode === 'error' ? '提醒调度失败，请重新开启提醒或重启应用后检查。' :
+        d.nextReminderAt ? '下次计划提醒：' + timeLabel(d.nextReminderAt) : '当前学期没有待提醒课程。';
+      var status = el('<div class="hintbox" style="margin-top:12px"><p>' + esc(stateText) + '</p>' +
+        '<p>' + (d.exactAllowed ? '已允许按课程时间调度。' : '未允许精确提醒：系统可能延迟，超过上课时间的提醒将跳过。') + '</p>' +
+        '<p>提醒使用本地课表；断网时仍可运行。设备关机、强制停止或厂商省电限制可能影响送达。</p></div>');
+      s2.appendChild(status);
+      var controls = el('<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
+        '<button class="mini-btn" data-action="permission">通知设置</button>' +
+        '<button class="mini-btn" data-action="exact">精确提醒设置</button>' +
+        '<button class="mini-btn" data-action="term">确认学期</button>' +
+        '<button class="mini-btn" data-action="test">发送测试通知</button></div>');
+      s2.appendChild(controls);
+      controls.querySelector('[data-action="permission"]').onclick = function () {
+        native('/notificationSettings').catch(function (e) { toast(e.message || '无法打开通知设置'); });
+      };
+      var exactBtn = controls.querySelector('[data-action="exact"]');
+      exactBtn.hidden = d.exactAllowed;
+      exactBtn.onclick = function () { native('/exactAlarmSettings').catch(function (e) { toast(e.message || '无法打开精确提醒设置'); }); };
+      controls.querySelector('[data-action="term"]').onclick = function () { loadStatus().then(drawTermSettings); };
+      controls.querySelector('[data-action="test"]').onclick = function () {
+        api('/testReminder').then(function (r) { toast(r.sent ? '测试通知已提交给系统，请查看通知栏' : '未发送，请检查通知权限和渠道设置'); })
+          .catch(function (e) { toast(e.message || '测试通知发送失败'); });
+      };
+      var syncStatus = el('<div class="hintbox" style="margin-top:16px">' +
+        '<p>课表最后同步成功：' + esc(timeLabel(d.timetableAt)) + '</p>' +
+        '<p>最近同步尝试：' + esc(timeLabel(d.syncAttemptAt)) + '</p>' +
+        '<p>' + esc(d.syncError || (d.timetableAt ? '当前使用该次同步的课表；本地编辑不会更新此时间。' : '尚未同步教务课表。')) + '</p>' +
+        (d.syncError && d.timetableAt ? '<p>同步未成功，仍使用上次缓存。请确认是否有调课。</p>' : '') +
+        '<button class="mini-btn">立即同步课表</button></div>');
+      s1.appendChild(syncStatus);
+      syncStatus.querySelector('button').onclick = function () {
+        this.disabled = true; this.textContent = '同步中…';
+        api('/retryTimetableSync').then(function () { state.tt = null; toast('课表已同步'); drawMsgSettings(); })
+          .catch(function () { toast('同步未成功，请查看状态；登录失效时请重新绑定'); drawMsgSettings(); });
+      };
+
     }).catch(function (e) {
       card.innerHTML = '<p class="sub">' + esc(e.message || '读取失败') + '</p>';
     });
@@ -3115,7 +3170,6 @@
         weeks: weeks, rawZcd: rawW, parity: 'NONE', credit: '', courseType: '自定义'
       };
       saveCustom(cur);
-      pushWidgetData();
       mask.remove();
       toast('已保存');
       state.tt = null;
@@ -3196,7 +3250,6 @@
           cur.splice(+this.dataset.i, 1);
           saveCustom(cur);
           renderList();
-          pushWidgetData();   // 删除后同步小部件
         };
       });
     }
@@ -3232,7 +3285,6 @@
       saveCustom(list);
       toast('已添加，回课表可见');
       renderList();
-      pushWidgetData();   // 新课程推给小部件
     };
 
     document.getElementById('cmClearAll').onclick = function () {
@@ -3240,7 +3292,6 @@
       saveCustom([]);
       toast('已全部删除');
       renderList();
-      pushWidgetData();
     };
   }
 
@@ -3395,7 +3446,7 @@
     switchTab('schedule');
     if (state.status && state.status.bound) {
       loadTimetable();
-      // 每天首次打开：静默同步一次（原生侧判断日期，失败不打扰）
+      // 按同步设置尝试更新；失败状态可在消息设置中查看
       api('/autoSync', {}).then(function (r) {
         if (r && r.synced) {
           // 同步成功后把内存态清掉，切页时自动走新缓存

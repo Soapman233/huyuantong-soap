@@ -32,7 +32,7 @@ object TimetableCache {
     fun load(): Pair<List<Slot>, Long> = CourseData.parse(combined()) to CredStore.timetableCacheAt
 
     fun slotsForDay(weekday: Int, week: Int): List<Slot> = load().first
-        .filter { it.weekday == weekday && week in it.weeks }.sortedBy { it.start }
+        .filter { CredStore.termConfirmed && week in 1..CredStore.termWeeks && it.weekday == weekday && week in it.weeks }.sortedBy { it.start }
 
     fun currentWeek(termStart: String?): Int =
         if (CredStore.termConfirmed) TermCalendar.week(termStart) else 0

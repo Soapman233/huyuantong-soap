@@ -29,9 +29,10 @@ class Bridge(private val ctx: Context, private val web: WebView) {
      *   检查用户设置的 syncIntervalMin，到期才真正同步；未到期静默返回。
      */
         fun autoSyncNow(): Boolean = synchronized(instance) {
-            if (!CredStore.isBound() || CredStore.syncIntervalMin <= 0) return true
-            val interval = CredStore.syncIntervalMin * 60_000L
-            if (System.currentTimeMillis() - CredStore.timetableCacheAt < interval) return true
+            if (!CredStore.isBound() || !com.hzu.campus.data.SyncPolicy.due(
+                    CredStore.syncIntervalMin, CredStore.timetableCacheAt, System.currentTimeMillis(), true)) return true
+            // Authentication failures need user action, not repeated password attempts.
+            if (CredStore.raw.getBoolean("timetable_auth_required", false)) return true
             return try { TimetableSync.refresh(); true } catch (_: Exception) { false }
         }
         /** 单例客户端，保持 cookie 会话 */
@@ -69,6 +70,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
                         "/bind" -> bind(body)
                         "/webloginDone" -> { webloginActivate(); statusJson() }
                         "/unbind" -> synchronized(instance) { synchronized(com.hzu.campus.data.CourseState.lock) {
+                            com.hzu.campus.ui.ClassReminder.cancelCourseNotifications(ctx)
                             CredStore.clearZfOnly(); instance.setCookie("")
                             com.hzu.campus.ui.ReminderScheduler.dataChanged(ctx)
                             statusJson()
@@ -79,6 +81,8 @@ class Bridge(private val ctx: Context, private val web: WebView) {
                         "/sync" -> syncAll()
                         "/autoSync" -> autoSync()
                         "/msgSettings" -> msgSettings(body)
+                        "/testReminder" -> buildJsonObject { put("sent", com.hzu.campus.ui.ClassReminder.testNotification(ctx)) }.toString()
+                        "/retryTimetableSync" -> { TimetableSync.refresh(); msgSettings("{}") }
                         "/zfSendSms" -> zfSendSms(body)
                         "/zfLoginBySms" -> zfLoginBySms(body)
                         "/updateWidgetData" -> updateWidgetData(body)
@@ -183,15 +187,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         if (cookie.isNullOrBlank()) {
             throw ZfClient.ZfException(ZfClient.ZfException.Kind.AUTH, "网页登录没有留下会话")
         }
-        instance.setCookie(cookie)
-        // 用 cookie 直接拉一次课表验证会话；成功即视为绑定完成
-        val tt = instance.fetchTimetable(currentXnm(), currentXqm())
-        CredStore.zfCookieAt = System.currentTimeMillis()
-        if (CredStore.username.isNullOrBlank() && tt.student.xh.isNotBlank()) {
-            CredStore.username = tt.student.xh
-        }
-        // 激活成功后同步写缓存（网页绑定路径不走 /sync，这里补上）
-        fetchTimetableUi(JsonObject(emptyMap()))
+        val tt = TimetableSync.activateCookie(cookie)
         grades("{\"refresh\":true}")
         exams("{\"refresh\":true}")
         return tt
@@ -206,6 +202,12 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         }
 
         instance.login(u, p)
+        if (CredStore.username != u) synchronized(com.hzu.campus.data.CourseState.lock) {
+            com.hzu.campus.ui.ClassReminder.cancelCourseNotifications(ctx)
+            CredStore.clearZfOnly()
+            com.hzu.campus.ui.ReminderScheduler.refresh(ctx)
+        }
+        CredStore.raw.edit().putBoolean("timetable_auth_required", false).apply()
         CredStore.username = u
         CredStore.password = p
         CredStore.zfCookie = instance.dumpCookie()
@@ -368,9 +370,15 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         val ok = instance.loginByCasSms(phone, code, lt, ex, casCookie)
         if (!ok) throw ZfClient.ZfException(ZfClient.ZfException.Kind.AUTH, "验证码错误或已过期")
         val tt = instance.fetchTimetable(currentXnm(), currentXqm())
-        if (CredStore.username.isNullOrBlank() && tt.student.xh.isNotBlank()) {
+        if (tt.student.xh.isNotBlank()) {
+            if (CredStore.username != tt.student.xh) synchronized(com.hzu.campus.data.CourseState.lock) {
+                com.hzu.campus.ui.ClassReminder.cancelCourseNotifications(ctx)
+                CredStore.clearZfOnly()
+                com.hzu.campus.ui.ReminderScheduler.refresh(ctx)
+            }
             CredStore.username = tt.student.xh
         }
+        CredStore.raw.edit().putBoolean("timetable_auth_required", false).apply()
         CredStore.zfCookie = instance.dumpCookie()
         CredStore.zfCookieAt = System.currentTimeMillis()
         fetchTimetableUi(JsonObject(emptyMap()))
@@ -383,31 +391,18 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         if (!CredStore.isBound()) {
             return """{"synced":false,"reason":"unbound"}"""
         }
-        val intervalMin = CredStore.syncIntervalMin
-        if (intervalMin > 0) {
-            val last = CredStore.raw.getLong("last_autosync_at", 0L)
-            val elapsed = System.currentTimeMillis() - last
-            if (elapsed < intervalMin * 60_000L) {
-                return """{"synced":false,"reason":"interval"}"""
-            }
-        } else {
-            val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
-                .format(java.util.Date())
-            if (CredStore.lastAutoSyncDay == today) {
-                return """{"synced":false,"reason":"already"}"""
-            }
+        if (!com.hzu.campus.data.SyncPolicy.due(CredStore.syncIntervalMin,
+                CredStore.raw.getLong("last_autosync_at", 0L), System.currentTimeMillis(), false)) {
+            return """{"synced":false,"reason":"interval"}"""
+        }
+        if (CredStore.raw.getBoolean("timetable_auth_required", false)) {
+            return """{"synced":false,"reason":"auth"}"""
         }
         return try {
             syncAll()
-            CredStore.raw.edit()
-                .putLong("last_autosync_at", System.currentTimeMillis()).apply()
-            if (intervalMin <= 0) {
-                CredStore.lastAutoSyncDay = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
-                    .format(java.util.Date())
-            }
+            CredStore.raw.edit().putLong("last_autosync_at", System.currentTimeMillis()).apply()
             """{"synced":true}"""
         } catch (_: Exception) {
-            // 网络不通/会话失效都不标记，下次打开再试
             """{"synced":false,"reason":"error"}"""
         }
     }
@@ -425,6 +420,11 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         require(com.hzu.campus.data.CourseData.parse(buildJsonObject { put("slots", normalized) }.toString()).size == normalized.size) {
             "自定义课程的星期、节次或周次无效"
         }
+        if (CredStore.customCourses == null) {
+            // Migrate before publishing custom data or scheduling; preserve the fetch timestamp.
+            CredStore.timetableCache = com.hzu.campus.data.CourseData.migrateOfficial(
+                CredStore.timetableCache, normalized.toString())
+        }
         CredStore.customCourses = normalized.toString()
         com.hzu.campus.ui.ReminderScheduler.dataChanged(ctx)
         return """{"saved":true}"""
@@ -434,6 +434,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         val o = Json.parseToJsonElement(body).jsonObject
         if (CredStore.customCourses == null) {
             updateWidgetData(buildJsonObject { put("customSlots", o["legacy"] ?: JsonArray(emptyList())) }.toString())
+
         }
         return CredStore.customCourses ?: "[]"
     }
@@ -447,10 +448,23 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         o["reminderLeadMin"]?.jsonPrimitive?.intOrNull?.let {
             if (it in listOf(5, 10, 15, 20, 30)) CredStore.reminderLeadMin = it
         }
+        o["reminderEnabled"]?.jsonPrimitive?.booleanOrNull?.let {
+            CredStore.reminderEnabled = it
+            if (!it) com.hzu.campus.ui.ClassReminder.cancelCourseNotifications(ctx)
+        }
         com.hzu.campus.ui.ReminderScheduler.refresh(ctx)
         return buildJsonObject {
             put("syncIntervalMin", CredStore.syncIntervalMin)
             put("reminderLeadMin", CredStore.reminderLeadMin)
+            put("reminderEnabled", CredStore.reminderEnabled)
+            put("notificationsAllowed", com.hzu.campus.ui.ClassReminder.hasPermission(ctx))
+            put("exactAllowed", com.hzu.campus.ui.ReminderScheduler.exactAllowed(ctx))
+            put("termConfirmed", CredStore.termConfirmed)
+            put("nextReminderAt", CredStore.raw.getLong("reminder_next_at", 0L))
+            put("scheduleMode", CredStore.raw.getString("reminder_mode", "inactive") ?: "inactive")
+            put("timetableAt", CredStore.timetableCacheAt)
+            put("syncError", CredStore.raw.getString("timetable_sync_error", "") ?: "")
+            put("syncAttemptAt", CredStore.raw.getLong("timetable_sync_attempt_at", 0L))
         }.toString()
     }
 
@@ -1145,30 +1159,6 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         return statusJson()
     }
 
-    private fun currentXnm(): String {
-        val cal = Calendar.getInstance()
-        val y = cal.get(Calendar.YEAR)
-        return if (cal.get(Calendar.MONTH) + 1 >= 8) y.toString() else (y - 1).toString()
-    }
-
-    /** 本周周一，yyyy-MM-dd */
-    private fun mondayOfThisWeek(): String {
-        val cal = Calendar.getInstance()
-        // Calendar.MONDAY = 2；把「本周第几天」换算成 ISO 的 1..7
-        val isoDow = when (cal.get(Calendar.DAY_OF_WEEK)) {
-            Calendar.SUNDAY -> 7
-            else -> cal.get(Calendar.DAY_OF_WEEK) - 1
-        }
-        cal.add(Calendar.DAY_OF_MONTH, -(isoDow - 1))
-        return String.format(
-            Locale.CHINA, "%04d-%02d-%02d",
-            cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)
-        )
-    }
-
-    private fun currentXqm(): String {
-        val cal = Calendar.getInstance()
-        val m = cal.get(Calendar.MONTH) + 1
-        return if (m >= 8 || m <= 1) "3" else "12"
-    }
+    private fun currentXnm(): String = com.hzu.campus.data.SyncPolicy.term(System.currentTimeMillis()).year
+    private fun currentXqm(): String = com.hzu.campus.data.SyncPolicy.term(System.currentTimeMillis()).code
 }
