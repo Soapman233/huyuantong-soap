@@ -107,6 +107,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
                         "/zfSendSms" -> zfSendSms(body)
                         "/zfLoginBySms" -> zfLoginBySms(body)
                         "/updateWidgetData" -> updateWidgetData(body)
+                        "/customCourses" -> customCourses(body)
                         "/saveSettings" -> saveSettings(body)
                         "/cxStatus" -> cxStatusJson()
                         "/cxUnbind" -> { CredStore.cxCookie = null; CredStore.cxPassword = null; cx.setCookie(""); cxStatusJson() }
@@ -187,6 +188,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             put("name", name)
             put("className", className)
             put("termStart", CredStore.termStart ?: "")
+            put("termConfirmed", CredStore.termConfirmed)
             put("termWeeks", CredStore.termWeeks)
             put("ttAt", CredStore.timetableCacheAt)
             put("gradesAt", CredStore.gradesCacheAt)
@@ -267,7 +269,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         val o: JsonObject = if (body.isBlank()) JsonObject(emptyMap())
         else Json.parseToJsonElement(body).jsonObject
         val refresh = o["refresh"]?.jsonPrimitive?.booleanOrNull ?: false
-        val cached = CredStore.timetableCache
+        val cached = CredStore.timetableCache?.let { com.hzu.campus.data.CourseData.official(it).toString() }
         if (!refresh && cached != null) {
             return cached.dropLast(1) + ",\"cachedAt\":" + CredStore.timetableCacheAt + "}"
         }
@@ -284,18 +286,16 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         val xqm: String = o["xqm"]?.jsonPrimitive?.contentOrNull ?: currentXqm()
         val tt = instance.fetchTimetable(xnm, xqm)
 
-        // 自动维护「第几周」的基准：
-        //   1. 换了学期（termKey 变了）→ 重置为本周一，从第 1 周开始
-        //   2. 从没设过 → 设为本周一
-        //   3. 总周数取课表里出现的最大周次，不写死 20
-        val key = tt.semesterCode
-        if (CredStore.termKey != key || CredStore.termStart.isNullOrBlank()) {
-            CredStore.termKey = key
-            CredStore.termStart = mondayOfThisWeek()
+        // A fetched semester identifies the data, but does not reveal its first Monday.
+        if (CredStore.termKey != tt.semesterCode) {
+            CredStore.termKey = tt.semesterCode
+            CredStore.termStart = null
+            CredStore.termConfirmed = false
         }
-        val maxWeek = (tt.slots.flatMap { it.weeks } + tt.practice.flatMap { it.weeks })
-            .maxOrNull() ?: 0
-        if (maxWeek > 0) CredStore.termWeeks = maxWeek
+        if (!CredStore.termConfirmed) {
+            val maxWeek = (tt.slots.flatMap { it.weeks } + tt.practice.flatMap { it.weeks }).maxOrNull() ?: 0
+            if (maxWeek in 1..30) CredStore.termWeeks = maxWeek
+        }
 
         // 把 UI JSON 存给桌面小组件离线用
         val uiJson = buildJsonObject {
@@ -498,24 +498,30 @@ class Bridge(private val ctx: Context, private val web: WebView) {
     }
 
 
-    /** 小部件数据源：JS 把「教务课表 + 手动课程」合并后的完整 slots 传过来，原生保存并刷新小部件 */
+    /** Persist custom courses separately; even an empty array must replace old rows. */
     private fun updateWidgetData(body: String): String {
         val o = Json.parseToJsonElement(body).jsonObject
-        val slots = o["slots"]?.jsonArray ?: JsonArray(emptyList())
-        // 保留原课表缓存里的元数据（semester/student），只替换 slots
-        val old = CredStore.timetableCache?.let {
-            runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull()
+        val custom = o["customSlots"]?.jsonArray ?: throw IllegalArgumentException("缺少自定义课程列表")
+        val normalized = JsonArray(custom.map { e ->
+            val row = e.jsonObject
+            JsonObject(row + mapOf("custom" to JsonPrimitive(true),
+                "id" to (row["id"] ?: JsonPrimitive(UUID.randomUUID().toString()))))
+        })
+        require(com.hzu.campus.data.CourseData.parse(buildJsonObject { put("slots", normalized) }.toString()).size == normalized.size) {
+            "自定义课程的星期、节次或周次无效"
         }
-        val merged = buildJsonObject {
-            if (old != null) {
-                old.forEach { (k, v) -> if (k != "slots") put(k, v) }
-            }
-            put("slots", slots)
-            put("customUpdated", System.currentTimeMillis())
-        }
-        com.hzu.campus.data.TimetableCache.save(merged.toString())
+        CredStore.customCourses = normalized.toString()
         com.hzu.campus.ui.TodayWidget.updateAll(ctx)
+        com.hzu.campus.ui.NextClassWidget.updateAll(ctx)
         return """{"saved":true}"""
+    }
+
+    private fun customCourses(body: String): String {
+        val o = Json.parseToJsonElement(body).jsonObject
+        if (CredStore.customCourses == null) {
+            updateWidgetData(buildJsonObject { put("customSlots", o["legacy"] ?: JsonArray(emptyList())) }.toString())
+        }
+        return CredStore.customCourses ?: "[]"
     }
 
     /** 消息设置：同步间隔 + 上课提醒提前分钟（读+写一体） */
@@ -1211,9 +1217,17 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             .toString()
     }
 
-    private fun saveSettings(body: String): String {        val o = Json.parseToJsonElement(body).jsonObject
-        o["termStart"]?.jsonPrimitive?.contentOrNull?.let { CredStore.termStart = it }
-        o["termWeeks"]?.jsonPrimitive?.intOrNull?.let { CredStore.termWeeks = it }
+    private fun saveSettings(body: String): String {
+        val o = Json.parseToJsonElement(body).jsonObject
+        val date = o["termStart"]?.jsonPrimitive?.contentOrNull ?: ""
+        val weeks = o["termWeeks"]?.jsonPrimitive?.intOrNull ?: CredStore.termWeeks
+        require(weeks in 1..30) { "周数要在 1 到 30 之间" }
+        val monday = com.hzu.campus.data.TermCalendar.monday(date)
+        CredStore.termStart = monday
+        CredStore.termWeeks = weeks
+        CredStore.termConfirmed = true
+        com.hzu.campus.ui.TodayWidget.updateAll(ctx)
+        com.hzu.campus.ui.NextClassWidget.updateAll(ctx)
         return statusJson()
     }
 

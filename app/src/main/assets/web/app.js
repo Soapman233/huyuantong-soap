@@ -82,20 +82,14 @@
     return n;
   }
 
-  /**
-   * 当前第几周。
-   * 开学日期由原生侧在同步时自动写入 = 首次同步那周的周一，
-   * 换学期（termKey 变化）会重置回第 1 周，所以这里不需要用户干预。
-   * 只做下界保护：算出来 <=0 时按第 1 周。
-   */
+  /** Browsing defaults to week one; reminders require a confirmed calendar. */
   function currentWeek() {
-    var start = dateOfWeek1();
-    var now = new Date(); now.setHours(0, 0, 0, 0);
-    var diff = Math.floor((now - start) / 86400000);
-    var w = Math.floor(diff / 7) + 1;
-    if (isNaN(w) || w < 1) return 1;
-    // 不夹上界：学期总周数由课表数据决定，翻到有课的周都该能看
-    return w;
+    if (!TERM_START || !(state.status && state.status.termConfirmed)) return 1;
+    var start = Date.parse(TERM_START + 'T00:00:00+08:00');
+    var campusNow = new Date(Date.now() + 8 * 3600000);
+    var today = Date.UTC(campusNow.getUTCFullYear(), campusNow.getUTCMonth(), campusNow.getUTCDate()) - 8 * 3600000;
+    var w = Math.floor((today - start) / (7 * 86400000)) + 1;
+    return isNaN(w) || w < 1 ? 1 : w;
   }
 
   /** 实际可翻的最大周次：取「学期总周数」和数据里最大周次的最大值 */
@@ -528,7 +522,22 @@
     try { return JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]'); }
     catch (e) { return []; }
   }
-  function saveCustom(list) { localStorage.setItem(CUSTOM_KEY, JSON.stringify(list)); }
+  var customSaveQueue = Promise.resolve();
+  function saveCustom(list) {
+    list.forEach(function (c) {
+      if (!c.id) c.id = 'custom-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      c.custom = true;
+    });
+    localStorage.setItem(CUSTOM_KEY, JSON.stringify(list));
+    pushWidgetData();
+  }
+  function restoreCustom() {
+    return customSaveQueue.then(function () {
+      return api('/customCourses', { legacy: loadCustom() });
+    }).then(function (list) {
+      localStorage.setItem(CUSTOM_KEY, JSON.stringify(list));
+    });
+  }
 
   function showAddCourse(week, weekday, period) {
     var mask = el(
@@ -1968,33 +1977,13 @@
 
   // ---------------- 作业（学习通 + 手动） ----------------
 
-  /** 把「教务课表 + 自定义课程」合并后推给原生（小部件数据源） */
+  /** Serialize writes so quick edits cannot be overwritten by an older request. */
   function pushWidgetData() {
-    var base = (state.tt && state.tt.slots) ? state.tt.slots : [];
-    var custom = loadCustom();
-    var merged = base.slice();
-    var seen = {};
-    merged.forEach(function (x) {
-      seen[x.courseName + '|' + x.weekday + '|' + x.start] = true;
-    });
-    custom.forEach(function (c) {
-      var k = (c.courseName || c.name || '') + '|' + c.weekday + '|' + c.start;
-      if (seen[k]) return;   // 与教务课重复的不再叠加
-      seen[k] = true;
-      merged.push({
-        courseName: c.courseName || c.name || '',
-        teacher: c.teacher || '',
-        note: c.note || '',
-        classroom: c.classroom || '',
-        weekday: c.weekday,
-        start: c.start,
-        end: c.end,
-        weeks: c.weeks || []
-        // 不带 custom:true —— 缓存只存教务课表，自定义课由 JS 端实时合并
-      });
-    });
-    if (!base.length && !custom.length) return;   // 都没有就不推
-    api('/updateWidgetData', { slots: merged }).catch(function () { });
+    var snapshot = loadCustom();
+    customSaveQueue = customSaveQueue.then(function () {
+      return api('/updateWidgetData', { customSlots: snapshot });
+    }).catch(function (e) { toast(e.message || '自定义课程尚未同步到提醒，请重试'); });
+    return customSaveQueue;
   }
 
   var CUSTOM_WORK_KEY = 'custom_works_v1';
@@ -2806,12 +2795,6 @@
       btn.disabled = true; btn.textContent = '正在解除…';
       api('/unbind').then(function () {
         state.tt = null; state.grades = null; state.exams = null; state.status = null;
-        // 备份学期起始日：解绑清掉原生设置后，重绑时用它恢复，自定义课周次不跳变
-        try {
-          if (TERM_START) {
-            localStorage.setItem('term_backup_v1', JSON.stringify({ termStart: TERM_START, termWeeks: TERM_WEEKS || 19 }));
-          }
-        } catch (e3) { }
         TERM_START = null; TERM_WEEKS = 19;
         toast('已解除绑定');
         loadStatus().then(function () { drawMe(); });
@@ -3122,6 +3105,7 @@
       });
       if (!weeks.length) for (var i2 = 1; i2 <= 30; i2++) weeks.push(i2);
       cur[idx] = {
+        id: cur[idx].id, custom: true,
         courseName: name,
         teacher: mask.querySelector('#ecT').value.trim(),
         note: mask.querySelector('#ecNote').value.trim(),
@@ -3284,10 +3268,10 @@
         '<button class="btn" id="btnSaveSet">保存</button>' +
         '<div class="hintbox" style="margin-top:12px">' +
           '保存后课表「第几周」立即生效。' +
-          '默认 19 周；如果同步课表时发现课表里有更晚的周次，会自动取更大值。' +
+          '请按校历确认第一周；确认前暂停上课提醒，后续同步不会覆盖已确认的日期和周数。' +
         '</div>' +
         '<p class="muted" style="margin-top:14px">当前学期起始：' +
-          esc(st.termStart || '未设置') + ' · 共 ' + (st.termWeeks || 19) + ' 周 · 今天是第 ' +
+          esc(st.termStart || '未设置') + (st.termConfirmed ? '（已确认）' : '（待确认）') + ' · 共 ' + (st.termWeeks || 19) + ' 周 · 今天是第 ' +
           currentWeek() + ' 周</p>' +
       '</div>'
     );
@@ -3296,8 +3280,9 @@
       var s = (document.getElementById('inStart').value || '').trim();
       var w = parseInt(document.getElementById('inWeeks').value, 10) || 19;
       if (w < 1 || w > 30) { toast('周数要在 1 到 30 之间'); return; }
-      api('/saveSettings', { termStart: s, termWeeks: w }).then(function () {
-        TERM_START = s || null; TERM_WEEKS = w;
+      api('/saveSettings', { termStart: s, termWeeks: w }).then(function (d) {
+        state.status = d;
+        TERM_START = d.termStart || null; TERM_WEEKS = d.termWeeks;
         state.week = null;
         toast('已保存，正在加载课表');
         state.tt = null;
@@ -3338,24 +3323,18 @@
       state.status = d;
       TERM_START = d.termStart || null;
       TERM_WEEKS = d.termWeeks || 19;
-      // 解绑重绑后：原生丢了学期设置，用解绑前备份的恢复（保周次显示稳定）
-      if (!d.termStart) {
-        try {
-          var bk = JSON.parse(localStorage.getItem('term_backup_v1') || 'null');
-          if (bk && bk.termStart) { TERM_START = bk.termStart; TERM_WEEKS = bk.termWeeks || 19; }
-        } catch (e) { }
-      }
+      return restoreCustom();
     }).catch(function () { });
   }
 
   function loadTimetable(force) {
     if (state.tt && !force) { drawSchedule(); return; }
-    api('/timetable', {}).then(function (d) {
+    api('/timetable', { refresh: !!force }).then(function (d) {
       // 缓存里可能带着以前"烤"进去的自定义槽位（custom:true），一律丢弃；
       // 自定义课由 loadCustom() 实时提供，避免删除后仍显示的僵尸块
       d.slots = (d.slots || []).filter(function (x) { return !x.custom; });
       state.tt = d;
-      pushWidgetData();   // 教务课表到手，合并自定义课推给小部件
+      loadStatus().then(function () { if (state.tab === 'schedule') drawSchedule(); });
       if (state.tab === 'schedule') drawSchedule();
     }).catch(function (e) {
       toast(e.message || '课表加载失败');

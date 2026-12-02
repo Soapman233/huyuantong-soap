@@ -50,10 +50,11 @@ object ClassReminder {
 
     fun checkAndNotify(ctx: Context): Boolean {
         ensureChannel(ctx)
-        if (!hasPermission(ctx)) return false
-        val now = Calendar.getInstance()
-        val day = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(now.time)
+        if (!hasPermission(ctx) || !CredStore.termConfirmed) return false
+        val now = com.hzu.campus.data.TermCalendar.calendar()
+        val day = com.hzu.campus.data.TermCalendar.day(now.timeInMillis)
         val week = NextClass.currentWeekOf(CredStore.termStart)
+        if (week !in 1..CredStore.termWeeks) return false
         val weekday = (now.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
         val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
         val lead = CredStore.reminderLeadMin
