@@ -10,8 +10,8 @@ object ReminderPolicy {
     }.distinctBy { identity(it) }.sortedBy { it.start }
 
     fun identity(slot: TimetableCache.Slot): String = listOf(
-        slot.courseName, slot.classroom, slot.weekday.toString(), slot.start.toString(),
-        slot.end.toString(), slot.weeks.sorted().joinToString(",")
+        slot.id.ifBlank { slot.courseName }, slot.teacher, slot.weekday.toString(), slot.start.toString(),
+        slot.end.toString()
     ).joinToString("|") { "${it.length}:$it" }
 }
 

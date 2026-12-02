@@ -35,15 +35,17 @@ class CampusApp : Application() {
         thread(start = true, isDaemon = true, name = "cache-janitor") {
             runCatching { WebCacheJanitor.autoClean(this@CampusApp) }
         }
-        // 后台同步 Job（航院通 AutoJob 同款）：30 分钟~2小时静默跑一次
-        runCatching { com.hzu.campus.ui.SyncJob.schedule(this) }
-        // 上课提醒：注册周期检查（15 分钟粒度）+ 打开 App 时立即查一次
+        // Retire the legacy hidden WebView job; native WorkManager owns background sync.
+        runCatching {
+            (getSystemService(JOB_SCHEDULER_SERVICE) as android.app.job.JobScheduler).cancel(com.hzu.campus.ui.SyncJob.JOB_ID)
+        }
+        // WorkManager syncs data; AlarmManager schedules course reminders.
         runCatching {
             ClassReminder.ensureChannel(this)
             ClassAlarmWorker.schedule(this)
         }
         thread(start = true, isDaemon = true, name = "class-check") {
-            runCatching { ClassReminder.checkAndNotify(this@CampusApp) }
+            runCatching { com.hzu.campus.ui.ReminderScheduler.dataChanged(this@CampusApp) }
         }
     }
 

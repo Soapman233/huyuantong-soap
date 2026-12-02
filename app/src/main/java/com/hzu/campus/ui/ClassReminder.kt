@@ -48,9 +48,9 @@ object ClassReminder {
         return true
     }
 
-    fun checkAndNotify(ctx: Context): Boolean {
+    fun checkAndNotify(ctx: Context): Boolean = synchronized(com.hzu.campus.data.CourseState.lock) {
         ensureChannel(ctx)
-        if (!hasPermission(ctx) || !CredStore.termConfirmed) return false
+        if (!CredStore.reminderEnabled || !hasPermission(ctx) || !CredStore.termConfirmed) return false
         val now = com.hzu.campus.data.TermCalendar.calendar()
         val day = com.hzu.campus.data.TermCalendar.day(now.timeInMillis)
         val week = NextClass.currentWeekOf(CredStore.termStart)
@@ -58,10 +58,10 @@ object ClassReminder {
         val weekday = (now.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
         val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
         val lead = CredStore.reminderLeadMin
-        val slots = TimetableCache.load()?.first ?: return false
+        val slots = TimetableCache.load().first
         var sent = false
         for (slot in ReminderPolicy.due(slots, weekday, week, minute, lead)) {
-            val key = "reminder_sent_${day}_" + ReminderPolicy.identity(slot)
+            val key = com.hzu.campus.data.ReminderPlan.key(slot, day)
             val start = NextClass.PERIOD_START_MIN[slot.start - 1]
             val next = NextClass.Next(slot.courseName, slot.classroom, start, start - minute, slot.start)
             val delivered = deliveryGate.deliver(

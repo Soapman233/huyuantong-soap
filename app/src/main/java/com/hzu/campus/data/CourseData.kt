@@ -16,7 +16,7 @@ object CourseData {
             val name = text("courseName").ifBlank { text("name") }
             require(name.isNotBlank())
             TimetableCache.Slot(name, text("teacher"), text("classroom"), day, start, end,
-                s["weeks"]!!.jsonArray.mapNotNull { it.jsonPrimitive.intOrNull }.filter { it in 1..30 }.distinct(), text("note"))
+                s["weeks"]!!.jsonArray.mapNotNull { it.jsonPrimitive.intOrNull }.filter { it in 1..30 }.distinct(), text("note"), text("id").ifBlank { text("courseCode") })
         }.getOrNull() }
     }
     fun official(raw: String?): JsonObject {

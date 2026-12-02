@@ -126,6 +126,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        kotlin.concurrent.thread(name = "reminder-resume") {
+            runCatching { ReminderScheduler.dataChanged(applicationContext) }
+        }
+        if (::web.isInitialized) web.evaluateJavascript("window.__reminderResume && window.__reminderResume()", null)
+    }
+
     /**
      * 返回键：WebView 有历史先回退；
      * 否则问 JS 是否在二级页 —— 是则回一级页，否则退 App。

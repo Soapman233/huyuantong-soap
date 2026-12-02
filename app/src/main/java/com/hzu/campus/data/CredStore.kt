@@ -210,6 +210,10 @@ object CredStore {
     val syncLastAt: Long get() = _syncLastAt
     fun markSynced() { _syncLastAt = System.currentTimeMillis() }
 
+    var reminderEnabled: Boolean
+        get() = prefs.getBoolean("reminder_enabled", true)
+        set(v) = prefs.edit().putBoolean("reminder_enabled", v).apply()
+
     /** 上课提醒提前分钟数：5/10/15/20/30，默认 10 */
     var reminderLeadMin: Int
         get() = prefs.getInt("reminder_lead_min", 10)

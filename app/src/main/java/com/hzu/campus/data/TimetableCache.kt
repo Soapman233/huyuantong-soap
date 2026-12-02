@@ -16,7 +16,8 @@ object TimetableCache {
         val start: Int,
         val end: Int,
         val weeks: List<Int>,
-        val note: String = ""
+        val note: String = "",
+        val id: String = ""
     )
 
     /** Only a successful official fetch advances the synchronization timestamp. */
