@@ -12,6 +12,7 @@ class CampusApp : Application() {
         super.onCreate()
         instance = this
         CredStore.init(this)
+        com.hzu.campus.ui.InfoCardWidget.observe()
 
         // 🔴 全局崩溃兜底：主线程异常不再闪退，弹提示并尝试恢复
         // （小米 WebView 在 CAS 页偶发渲染崩溃，setResult 链路偶发 NPE）

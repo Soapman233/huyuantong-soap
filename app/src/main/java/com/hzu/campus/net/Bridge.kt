@@ -875,6 +875,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             }.toString()
         }
 
+        val widgetOwner = com.hzu.campus.data.InfoCardStore.owner("utilities")
         val bal = yxy.fetchBalance(room!!)
 
         return buildJsonObject {
@@ -892,7 +893,9 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             put("manual", pickedRoom() != null)
             put("needRoom", false)
             put("hasUsage", true)
-        }.also { r -> CredStore.raw.edit()
+        }.also { r ->
+            if (o["roomId"] == null) com.hzu.campus.data.InfoCardStore.publish("utilities", widgetOwner, r.toString())
+            CredStore.raw.edit()
             .putString("yxy_balance_cache", r.toString())
             .putLong("yxy_balance_at", System.currentTimeMillis()).apply() }
             .toString()
@@ -1097,6 +1100,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         if (qz.getSession() == null) {
             CredStore.qzSession?.let { qz.restoreSession(it) }
         }
+        val widgetOwner = com.hzu.campus.data.InfoCardStore.owner("wallet")
         val w = qz.wallet()
         val card = qz.campusCard()
         if (month != null) {
@@ -1140,7 +1144,9 @@ class Bridge(private val ctx: Context, private val web: WebView) {
                     put("desc", b.desc)
                 }
             }))
-        }.also { r -> CredStore.raw.edit()
+        }.also { r ->
+            com.hzu.campus.data.InfoCardStore.publish("wallet", widgetOwner, r.toString())
+            CredStore.raw.edit()
             .putString("qz_bills_cache", r.toString())
             .putLong("qz_bills_at", System.currentTimeMillis()).apply() }
             .toString()

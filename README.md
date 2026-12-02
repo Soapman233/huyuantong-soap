@@ -46,7 +46,7 @@
 ```powershell
 .\gradlew.bat --version
 .\gradlew.bat :app:assembleDebug
-.\gradlew.bat :app:testDebugUnitTest --tests "com.hzu.campus.WeekParserTest" --tests "com.hzu.campus.RealDataTest" --tests "com.hzu.campus.QzClientTest" --tests "com.hzu.campus.ReminderPolicyTest" --tests "com.hzu.campus.TimetableDataTest" --tests "com.hzu.campus.ReminderPlanTest" --tests "com.hzu.campus.SyncPolicyTest"
+.\gradlew.bat :app:testDebugUnitTest --tests "com.hzu.campus.WeekParserTest" --tests "com.hzu.campus.RealDataTest" --tests "com.hzu.campus.QzClientTest" --tests "com.hzu.campus.ReminderPolicyTest" --tests "com.hzu.campus.TimetableDataTest" --tests "com.hzu.campus.ReminderPlanTest" --tests "com.hzu.campus.SyncPolicyTest" --tests "com.hzu.campus.InfoCardDataTest"
 ```
 
 **Linux / macOS**
@@ -54,10 +54,10 @@
 ```sh
 ./gradlew --version
 ./gradlew :app:assembleDebug
-./gradlew :app:testDebugUnitTest --tests "com.hzu.campus.WeekParserTest" --tests "com.hzu.campus.RealDataTest" --tests "com.hzu.campus.QzClientTest" --tests "com.hzu.campus.ReminderPolicyTest" --tests "com.hzu.campus.TimetableDataTest" --tests "com.hzu.campus.ReminderPlanTest" --tests "com.hzu.campus.SyncPolicyTest"
+./gradlew :app:testDebugUnitTest --tests "com.hzu.campus.WeekParserTest" --tests "com.hzu.campus.RealDataTest" --tests "com.hzu.campus.QzClientTest" --tests "com.hzu.campus.ReminderPolicyTest" --tests "com.hzu.campus.TimetableDataTest" --tests "com.hzu.campus.ReminderPlanTest" --tests "com.hzu.campus.SyncPolicyTest" --tests "com.hzu.campus.InfoCardDataTest"
 ```
 
-Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。测试报告位于 `app/build/reports/tests/testDebugUnitTest/index.html`。以上七个测试类不使用校园网或真实账号。依赖已缓存时，可为测试命令添加 `--offline`。
+Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。测试报告位于 `app/build/reports/tests/testDebugUnitTest/index.html`。以上八个测试类不使用校园网或真实账号。依赖已缓存时，可为测试命令添加 `--offline`。
 
 如果需要本地 Release 产物，可以将构建任务改为 `:app:assembleRelease`。当前 Release 使用本机的 debug 签名，自建 APK 不能作为官方签名包发布，签名不同也无法覆盖安装已有版本。
 
@@ -66,6 +66,14 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。测试报告位�
 - **Java 版本错误**：运行 Wrapper 的 `--version` 检查 JVM。根据使用的入口调整 Android Studio 的 Gradle JDK 或终端的 `JAVA_HOME`。
 - **找不到 SDK 或 SDK 组件**：检查 `ANDROID_HOME`、`local.properties` 和 SDK Manager 中的已安装组件。在同一 SDK 环境中运行 `sdkmanager --licenses` 并按提示接受许可。
 - **Gradle 或依赖下载失败**：检查能否访问 Gradle 分发站和项目的 Maven 仓库。需要代理时，在用户目录的 `.gradle/gradle.properties` 设置 `systemProp.https.proxyHost` 和 `systemProp.https.proxyPort`。在国内网络环境下，可临时将 `gradle/wrapper/gradle-wrapper.properties` 中的下载地址改为 `distributionUrl=https\://mirrors.cloud.tencent.com/gradle/gradle-8.7-bin.zip`。保留官方 `distributionSha256Sum`，校验失败时请检查镜像或切回官方地址。
+
+## 桌面信息卡
+
+在「我的 → 桌面小部件」中添加「信息卡」，添加后点击卡片上的「设置」，选择下节课、易校园水电或趣智钱包。也可长按桌面空白处，从小部件列表添加「湖院通信息卡」。可以添加多张，每张独立选择内容，长按卡片可移动或调整大小，实际尺寸取决于手机桌面。
+
+水电和钱包卡展示应用最近一次成功查询的结果。首次使用请在服务页刷新一次，卡片会显示更新时间；水电卡跟随应用当前选择的寝室。切换账号、会话或寝室后，需要重新查询对应数据。卡片不会把缺失余额显示为零。下节课需要先确认学期设置，点击卡片可打开课表，余额卡点击进入服务页。
+
+开发验证包含 `InfoCardDataTest`。设备验收时应添加三张不同内容的卡片，逐张修改配置、取消修改、删除其中一张、横竖缩放并重启设备，确认其余卡片配置保留；再检查账号解绑和寝室切换后旧余额隐藏。桌面添加、布局与重启恢复仍需真机确认。
 
 ## 上课提醒与同步
 

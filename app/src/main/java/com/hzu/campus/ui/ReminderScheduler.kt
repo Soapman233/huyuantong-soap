@@ -57,6 +57,7 @@ object ReminderScheduler {
         refresh(ctx)
         TodayWidget.updateAll(ctx)
         NextClassWidget.updateAll(ctx)
+        InfoCardWidget.updateAll(ctx)
     }
 }
 
