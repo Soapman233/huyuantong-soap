@@ -3,6 +3,8 @@ package com.hzu.campus.net
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okio.ByteString
+import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.toByteString
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -142,7 +144,7 @@ class YxyClient {
     private fun appSecurityToken(securityToken: String, deviceId: String): String {
         require(securityToken.length == 56) { "securityToken 长度异常" }
         val key = SecretKeySpec(securityToken.substring(0, 16).toByteArray(Charsets.UTF_8), "AES")
-        val cipherText = java.util.Base64.getDecoder().decode(securityToken.substring(32))
+        val cipherText = requireNotNull(securityToken.substring(32).decodeBase64()) { "Invalid security token encoding" }.toByteArray()
 
         val decryptor = Cipher.getInstance("AES/ECB/NoPadding")
         decryptor.init(Cipher.DECRYPT_MODE, key)
@@ -163,7 +165,7 @@ class YxyClient {
         val encryptor = Cipher.getInstance("AES/ECB/NoPadding")
         encryptor.init(Cipher.ENCRYPT_MODE, key)
         val encrypted = encryptor.doFinal(paddedText.toByteArray(Charsets.UTF_8))
-        return java.util.Base64.getEncoder().encodeToString(encrypted)
+        return encrypted.toByteString().base64()
     }
 
     /** 第一步：获取 securityToken（level=0 时无需图形验证码） */

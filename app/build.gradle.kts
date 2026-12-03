@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
@@ -11,8 +11,8 @@ android {
         applicationId = "com.hzu.campus"
         minSdk = 24
         targetSdk = 34
-        versionCode = 84
-        versionName = "1.6.6"
+        versionCode = 85
+        versionName = "1.6.7"
     }
 
     buildTypes {

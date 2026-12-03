@@ -1,13 +1,17 @@
 {
   "name": "湖院通",
-  "version": "1.6.6",
-  "code": 84,
-  "size": 2533246,
-  "sha256": "d038d8fd4980d61f33f93028ccdc060dafb7e57a8b1bb3b4bbd48cb59071dcef",
-  "apkUrl": "https://cnb.cool/qingfeng723/huyuantong/-/git/raw/master/dl/huyuantong-1.6.6.apk",
+  "version": "1.6.7",
+  "code": 85,
+  "size": 2559700,
+  "sha256": "0a23c7f537572b7b435bf9574201ca5648892864f38d577bc2107aef908ed794",
+  "apkUrl": "https://cnb.cool/qingfeng723/huyuantong/-/git/raw/master/dl/huyuantong-1.6.7.apk",
   "notes": [
-    "修复：已是最新版本时误报「两个地址都取不到清单」的问题",
-    "手动检查更新现在会明确显示「已是最新版本」",
-    "网络确实不通时的错误提示更准确"
+    "合并学长 PR：上课提醒重构（AlarmManager 精准调度 + 学期确认制）",
+    "新增桌面信息卡：下节课/趣智钱包/易校园水电可自由组合，支持配色/隐私模式/后台刷新",
+    "修复：服务页缓存改为跟随「同步间隔」设置（U净/趣智/易校园不再每次打开都重新拉取）",
+    "修复：成绩/考试随同步间隔自动刷新",
+    "修复：Android 7 上易校园登录崩溃（Base64 兼容）",
+    "修复：手动刷新课表未真正联网的问题",
+    "体验：课表日期按校历显示、学期未确认时提示校准"
   ]
 }

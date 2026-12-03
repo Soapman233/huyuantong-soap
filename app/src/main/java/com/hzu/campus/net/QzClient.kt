@@ -377,7 +377,7 @@ class QzClient {
         //    ⚠️ 标记**不能在这里重置**：checkBody 靠它把登录失败的
         //       服务端原话（「手机号或密码错误」等）透传出去，
         //       提前重置就只剩「请求失败（错误码 12）」这种干巴巴的话。
-        val isLogin = pathIsLogin.get()
+        val isLogin = pathIsLogin.get() == true
         if (!isLogin) {
             authParams().forEach { (k, v) -> rb.add(k, v) }
         }
@@ -416,7 +416,7 @@ class QzClient {
                 if (errCode == "8" || msg.contains("登录失效") || msg.contains("请重新登录")) {
                     throw QzException(QzException.Kind.AUTH, "趣智登录已失效，请重新绑定（可能被官方 App 挤下线）")
                 }
-                if (pathIsLogin.get()) {
+                if (pathIsLogin.get() == true) {
                     pathIsLogin.set(false)
                     throw QzException(QzException.Kind.AUTH, msg.ifBlank { "登录失败" })
                 }
@@ -427,7 +427,7 @@ class QzClient {
     }
 
     /** 标记当前请求是否为登录接口（ThreadLocal，避免跨请求污染） */
-    private val pathIsLogin = ThreadLocal.withInitial { false }
+    private val pathIsLogin = object : ThreadLocal<Boolean>() { override fun initialValue() = false }
 
     private fun parseJson(text: String): JsonObject = try {
         Json.parseToJsonElement(text).jsonObject
