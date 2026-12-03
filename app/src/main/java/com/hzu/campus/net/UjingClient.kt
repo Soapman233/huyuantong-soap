@@ -296,6 +296,11 @@ class UjingClient {
                 Json.parseToJsonElement(text).jsonObject
             } catch (e: Exception) {
                 if (r.code == 401) throw UjingException(UjingException.Kind.AUTH, "登录已过期，请重新登录")
+                if (r.code == 405 || text.contains("data-spm") || text.contains("<!doctype", ignoreCase = true)) {
+                    // 阿里云 WAF 风控拦截页（HTML）。多为请求过频触发：等几分钟再试即可
+                    throw UjingException(UjingException.Kind.NETWORK,
+                        "U净服务器风控暂时拦截了请求，请等 3-5 分钟再试；不要频繁点「获取验证码」")
+                }
                 throw UjingException(UjingException.Kind.PARSE, "返回内容无法解析: ${text.take(80)}", e)
             }
         }
