@@ -43,3 +43,20 @@ Swift/WKWebView 验证交给 macOS CI 或 Xcode；未实际执行的验证不能
 CI 对本分支及 main 的 push 生效，不创建 PR，不自动签名、发布或合并。
 
 后续顺序：真实教务与 Keychain → 钱包水电 → App Group + WidgetKit → 提醒与分发。
+
+
+## Windows + 云端测试 + Appetize 免费预览
+
+推送 iOS 分支后，在 Actions 的 `iOS offline client` 运行页下载：
+
+- `ios-simulator-app`：解压 GitHub 下载的外层 ZIP 后，得到 `Campus.app.zip`、校验值与提交号。
+  上传内层 **Campus.app.zip** 到 https://appetize.io/upload。它是 ARM64 + x86_64 模拟器包，不能安装到真实 iPhone。
+- `ios-preview-media`：可直接在 Windows 查看 PNG 截图、MP4 录屏，以及 UI 测试附件。
+- `ios-test-results`：完整测试日志和 Xcode 的 xcresult 报告。预览包生成成功不代表 UI 测试通过，需检查整个运行结果。
+
+Appetize 需使用你自己的账号。先使用免费套餐，不配置付费计划或自动充值；免费额度和会话时长以其当前页面为准。
+当前包只有合成课表，不包含真实账号数据。首次接入使用网页上传，不在仓库添加 Appetize API 密钥。
+打开预览后检查离线标识、切周、课程详情和刷新。Appetize 不替代真机后台调度和 WidgetKit 完整验收。
+
+CI 使用标准 Intel macOS 运行器，规避此前 ARM 容量不足造成的未启动失败；包仍包含 ARM 模拟器架构。
+安装包产物保留 7 天、录屏和报告保留 3 天，降低存储占用。所有产物只上传 GitHub Actions，不自动发布到 Appetize。

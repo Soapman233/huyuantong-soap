@@ -10,8 +10,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   simulator:
-    runs-on: macos-15
-    timeout-minutes: 25
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -24,13 +24,49 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate --spec ios/project.yml
-      - name: Build and test on simulator
+      - name: Package browser preview
         run: |
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if x["name"].startswith("iPhone")))')
-          xcodebuild -project ios/Campus.xcodeproj -scheme Campus -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath ios/build/Tests.xcresult CODE_SIGNING_ALLOWED=NO test
+          mkdir -p ios/build/preview
+          xcodebuild -project ios/Campus.xcodeproj -scheme Campus -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build/PreviewDerived ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+          APP=ios/build/PreviewDerived/Build/Products/Debug-iphonesimulator/Campus.app
+          lipo -verify_arch arm64 x86_64 "$APP/Campus"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" ios/build/preview/Campus.app.zip
+          shasum -a 256 ios/build/preview/Campus.app.zip > ios/build/preview/SHA256SUMS.txt
+          printf 'Commit: %s\nSimulator build only; synthetic offline data. Not an iPhone installation package.\n' "$GITHUB_SHA" > ios/build/preview/BUILD.txt
+      - name: Upload Appetize-compatible simulator package
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-simulator-app
+          path: |
+            ios/build/preview/Campus.app.zip
+            ios/build/preview/SHA256SUMS.txt
+            ios/build/preview/BUILD.txt
+          retention-days: 7
+          if-no-files-found: error
+      - name: Build and test on simulator
+        run: bash scripts/ios-simulator-test.sh
+      - name: Export test screenshots
+        if: always()
+        run: |
+          if [ -d ios/build/Tests.xcresult ]; then
+            xcrun xcresulttool export attachments --path ios/build/Tests.xcresult --output-path ios/build/screenshots
+          fi
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: ios-test-results
-          path: ios/build/Tests.xcresult
+          path: |
+            ios/build/Tests.xcresult
+            ios/build/test.log
+          retention-days: 3
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ios-preview-media
+          path: |
+            ios/build/screenshots/
+            ios/build/preview/*.png
+            ios/build/preview/*.mp4
+          retention-days: 3
           if-no-files-found: warn
