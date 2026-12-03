@@ -8,8 +8,9 @@ final class OfflineTimetableUITests: XCTestCase {
     private func text(_ app: XCUIApplication, _ value: String) -> XCUIElement {
         app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
     }
-    private func capture(_ app: XCUIApplication, _ name: String) {
-        let image = XCTAttachment(screenshot: app.screenshot())
+    private func capture(_ name: String) {
+        // Capture the display rather than an application element's cropped bounds.
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = name
         image.lifetime = .keepAlways
         add(image)
@@ -19,14 +20,14 @@ final class OfflineTimetableUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(text(app, "iOS 离线示例").waitForExistence(timeout: 20))
         XCTAssertTrue(text(app, "示例：高等数学").waitForExistence(timeout: 10))
-        capture(app, "offline-portrait")
+        capture("offline-portrait")
         app.webViews.buttons["下一周"].tap()
         XCTAssertTrue(text(app, "第 2 周").waitForExistence(timeout: 5))
         app.webViews.buttons["上一周"].tap()
         XCTAssertTrue(text(app, "第 1 周").waitForExistence(timeout: 5))
         text(app, "示例：高等数学").tap()
         XCTAssertTrue(app.webViews.buttons["关闭"].waitForExistence(timeout: 5))
-        capture(app, "course-details")
+        capture("course-details")
         app.webViews.buttons["关闭"].tap()
         app.webViews.buttons["刷新"].tap()
         XCTAssertTrue(text(app, "示例：高等数学").waitForExistence(timeout: 10))
@@ -36,8 +37,16 @@ final class OfflineTimetableUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(text(app, "示例：高等数学").waitForExistence(timeout: 20))
         XCUIDevice.shared.orientation = .landscapeLeft
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = app.webViews.firstMatch.frame
+            return frame.width > frame.height && frame.height > 0
+                && app.webViews.buttons["下一周"].isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 10), .completed)
         XCTAssertTrue(text(app, "iOS 离线示例").waitForExistence(timeout: 5))
-        capture(app, "offline-landscape")
+        app.webViews.buttons["下一周"].tap()
+        XCTAssertTrue(text(app, "第 2 周").waitForExistence(timeout: 5))
+        capture("offline-landscape")
         XCUIDevice.shared.orientation = .portrait
         app.terminate()
         app.launch()
