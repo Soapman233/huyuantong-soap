@@ -40,11 +40,22 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.soap.huyuantong.ios.tests
         GENERATE_INFOPLIST_FILE: YES
+  CampusUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [CampusUITests]
+    dependencies:
+      - target: Campus
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.soap.huyuantong.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Campus:
     build:
       targets:
         Campus: all
         CampusTests: [test]
+        CampusUITests: [test]
     test:
-      targets: [CampusTests]
+      targets: [CampusTests, CampusUITests]

@@ -338,9 +338,9 @@
     // 周切换
     var bar = el(
       '<div class="wkbar">' +
-        '<button id="prevW">‹</button>' +
+        '<button id="prevW" aria-label="上一周">‹</button>' +
         '<div class="t">第 ' + w + ' 周 · 共 ' + MW + ' 周</div>' +
-        '<button id="nextW">›</button>' +
+        '<button id="nextW" aria-label="下一周">›</button>' +
         '<button id="curW">今天</button>' +
       '</div>'
     );
