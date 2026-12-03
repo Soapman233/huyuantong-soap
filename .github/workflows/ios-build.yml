@@ -29,7 +29,7 @@ jobs:
           mkdir -p ios/build/preview
           xcodebuild -project ios/Campus.xcodeproj -scheme Campus -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build/PreviewDerived ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
           APP=ios/build/PreviewDerived/Build/Products/Debug-iphonesimulator/Campus.app
-          lipo -verify_arch arm64 x86_64 "$APP/Campus"
+          lipo "$APP/Campus" -verify_arch arm64 x86_64
           ditto -c -k --sequesterRsrc --keepParent "$APP" ios/build/preview/Campus.app.zip
           shasum -a 256 ios/build/preview/Campus.app.zip > ios/build/preview/SHA256SUMS.txt
           printf 'Commit: %s\nSimulator build only; synthetic offline data. Not an iPhone installation package.\n' "$GITHUB_SHA" > ios/build/preview/BUILD.txt
