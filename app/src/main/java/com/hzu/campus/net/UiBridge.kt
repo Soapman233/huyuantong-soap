@@ -110,11 +110,6 @@ class UiBridge(private val ctx: Context, private val web: WebView) {
                                 brand.contains("mi", true) && manu.contains("xiaomi", true)
                         ok(cb, """{"miui":$miui,"brand":"$brand"}""")
                     }
-                    "/pinWidget" -> {
-                        val r = com.hzu.campus.ui.WidgetInstaller.requestPin(ctx)
-                        com.hzu.campus.ui.WidgetInstaller.toastResult(ctx, r)
-                        ok(cb, """{"result":"$r"}""")
-                    }
                     "/openWechat" -> {
                         // 微信小程序无法从外部深链：拉起微信主界面（会话列表），
                         // 提示用户在微信顶部搜索小程序名。search 参数用于提示文案。

@@ -2464,7 +2464,7 @@
         '</div>' +
         '<div class="row linkrow" id="goPinWidget">' +
           '<div class="main"><div class="t1">桌面小部件</div>' +
-            '<div class="t2">在桌面创建课表部件</div></div>' +
+            '<div class="t2">添加桌面信息卡</div></div>' +
           '<div class="chev">›</div>' +
         '</div>' +
         '<div class="row linkrow" id="goClearCache">' +
@@ -2486,7 +2486,7 @@
     document.getElementById('goPinWidget').onclick = function () {
       // 一键钉桌面：系统弹"添加小组件"确认框（Android 8+ 官方 API）
       native('/pinWidget').then(function () {
-        toast('请在弹出的对话框中确认添加');
+        toast('请选择要添加的桌面卡片');
       }).catch(function (e) { toast(e.message || '打开失败'); });
     };
     document.getElementById('goClearCache').onclick = function () {

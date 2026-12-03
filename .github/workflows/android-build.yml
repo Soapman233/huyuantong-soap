@@ -69,7 +69,8 @@ jobs:
             --tests 'com.hzu.campus.ReminderPolicyTest' `
             --tests 'com.hzu.campus.TimetableDataTest' `
             --tests 'com.hzu.campus.ReminderPlanTest' `
-            --tests 'com.hzu.campus.SyncPolicyTest'
+            --tests 'com.hzu.campus.SyncPolicyTest' `
+            --tests 'com.hzu.campus.InfoCardDataTest'
 
       # Dependencies are already resolved above, so the suite must also pass
       # without network access. --rerun forces a real execution instead of
@@ -85,7 +86,8 @@ jobs:
             --tests 'com.hzu.campus.ReminderPolicyTest' `
             --tests 'com.hzu.campus.TimetableDataTest' `
             --tests 'com.hzu.campus.ReminderPlanTest' `
-            --tests 'com.hzu.campus.SyncPolicyTest'
+            --tests 'com.hzu.campus.SyncPolicyTest' `
+            --tests 'com.hzu.campus.InfoCardDataTest'
 
       - name: Upload unit test reports
         if: ${{ always() }}
