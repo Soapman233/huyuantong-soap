@@ -62,7 +62,7 @@ jobs:
         shell: pwsh
         run: |
           $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
-          & $wrapper --no-daemon :app:assembleDebug :app:testDebugUnitTest `
+          & $wrapper --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest `
             --tests 'com.hzu.campus.WeekParserTest' `
             --tests 'com.hzu.campus.RealDataTest' `
             --tests 'com.hzu.campus.QzClientTest' `

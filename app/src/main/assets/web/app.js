@@ -3441,9 +3441,16 @@
     if (b) switchTab(b.dataset.tab);
   });
 
+  var cardNavigationReady = false;
+  var pendingCardNavigation = null;
+  var pendingTabNavigation = null;
+
   // 启动
   loadStatus().then(function () {
     switchTab('schedule');
+    cardNavigationReady = true;
+    if (pendingCardNavigation) { window.__openCard(pendingCardNavigation); pendingCardNavigation = null; }
+    else if (pendingTabNavigation) { switchTab(pendingTabNavigation); pendingTabNavigation = null; }
     if (state.status && state.status.bound) {
       loadTimetable();
       // 按同步设置尝试更新；失败状态可在消息设置中查看
@@ -3470,7 +3477,19 @@
   });
 
   // 预览/自动化测试出口（App 内无副作用，仅切 tab）
-  window.__setTab = function (t) { switchTab(t); };
+  window.__openCard = function (kind) {
+    if (['course', 'wallet', 'utilities'].indexOf(kind) < 0) return;
+    if (!cardNavigationReady) { pendingCardNavigation = kind; pendingTabNavigation = null; return; }
+    if (kind === 'course') { switchTab('schedule'); return; }
+    switchTab('services');
+    if (kind === 'wallet') drawQzPage();
+    if (kind === 'utilities') drawElec();
+  };
+  window.__setTab = function (t) {
+    if (['schedule', 'services', 'study', 'me', 'workbench'].indexOf(t) < 0) return;
+    if (!cardNavigationReady) { pendingTabNavigation = t; pendingCardNavigation = null; return; }
+    switchTab(t);
+  };
 
   /**
    * 后台同步模式（航院通 bgStep/bgState 同款）：

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.*
 /** Display-only conversion. Unknown values must never become a zero balance. */
 object InfoCardData {
     data class Card(val title: String, val value: String, val detail: String)
+    fun visible(card: Card, hidden: Boolean): Card = if (hidden) Card(card.title, "内容已隐藏", "点击进入应用查看") else card
     fun snapshot(raw: String?, owner: String?): Pair<String, Long>? = runCatching {
         if (raw == null || owner == null) return null
         val snapshot = Json.parseToJsonElement(raw).jsonObject
