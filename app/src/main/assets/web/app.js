@@ -1396,7 +1396,7 @@
       var btn = this;
       btn.textContent = '发送中…';
       api('/ujingSendSms', { phone: phone }).then(function () {
-        toast('验证码已发送');
+        toast('已请求发送，短信通常几秒内到达；没收到等 1 分钟再试');
         var n = 60;
         var timer = setInterval(function () {
           n--;
@@ -2956,7 +2956,7 @@
           var btn = this;
           btn.disabled = true;
           api('/ujingSendSms', { phone: ph }).then(function () {
-            toast('验证码已发送');
+            toast('已请求发送，短信通常几秒内到达；没收到等 1 分钟再试');
             var n = 60;
             var timer = setInterval(function () {
               btn.textContent = n + 's';

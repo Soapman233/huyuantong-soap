@@ -216,7 +216,21 @@ class ZfClient {
         val fields = parseInputs(casPage)
         val action = Regex("""<form[^>]*action=["']([^"']+)""", RegexOption.IGNORE_CASE)
             .find(casPage)?.groupValues?.get(1)?.replace("&amp;", "&")
-            ?: throw ZfException(ZfException.Kind.PARSE, "CAS 页没有表单（学校改版了？）")
+            ?: run {
+                // 没有表单 ≠ 学校改版，99% 是校外访问被拦：aTrust 拦截页/DNS 失败页都没 <form>
+                // 用页面特征区分提示，让用户知道该干什么
+                val hint = when {
+                    casPage.contains("aTrust", ignoreCase = true) ->
+                        "校外访问被 aTrust 拦截：请先打开 aTrust 并连接隧道，或连接校园网 Wi-Fi 后重试"
+                    casPage.contains("404") || casPage.contains("Not Found", ignoreCase = true) ->
+                        "校外无法直达教务（页面 404）：请先打开 aTrust 连接隧道，或连接校园网 Wi-Fi"
+                    casPage.isBlank() ->
+                        "教务页面加载为空：请检查网络（校外需先开 aTrust 或连校园网）"
+                    else ->
+                        "登录页加载异常（校外访问需先开 aTrust 或连校园网 Wi-Fi）"
+                }
+                throw ZfException(ZfException.Kind.NETWORK, hint)
+            }
 
         val postUrl = if (action.startsWith("/")) CAS + action else action
 

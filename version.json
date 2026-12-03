@@ -1,14 +1,13 @@
 {
   "name": "湖院通",
-  "version": "1.6.8",
-  "code": 86,
-  "size": 2559708,
-  "sha256": "5e3898eebd78f64e799041c076e00880e786827c1e2bfa37da7f906f2cbd1664",
-  "apkUrl": "https://cnb.cool/qingfeng723/huyuantong/-/git/raw/master/dl/huyuantong-1.6.8.apk",
+  "version": "1.6.9",
+  "code": 87,
+  "size": 2559676,
+  "sha256": "9692817683a524f8fe159dbedbffb30287227ab20bfc164ae58b63926344a51c",
+  "apkUrl": "https://cnb.cool/qingfeng723/huyuantong/-/git/raw/master/dl/huyuantong-1.6.9.apk",
   "notes": [
-    "签名修复：改用项目内置签名（此前 debug 密钥被环境清理导致无法覆盖安装）",
-    "⚠️ 本版需先卸载旧版再安装（签名不同，仅此一次）",
-    "卸载重装后，以后所有版本都能直接覆盖安装/应用内更新",
-    "包含 v1.6.7 全部内容：学长 PR（提醒重构+信息卡）+ 服务缓存跟随同步间隔"
+    "修复：校外绑定教务时错误提示不明确（现在会提示打开 aTrust 或连接校园网）",
+    "改进：U净验证码发送提示更清晰（短信延迟属正常，等 1 分钟再试）",
+    "U净验证码偶发延迟为运营商短信通道问题，非应用故障"
   ]
 }
