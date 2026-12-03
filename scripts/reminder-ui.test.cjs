@@ -22,6 +22,7 @@ function app() {
     setTimeout() {}, clearTimeout() {},
     localStorage: { getItem(k) { return storage.get(k) || null; }, setItem(k, v) { storage.set(k, v); }, removeItem(k) { storage.delete(k); } }
   });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../app/src/main/assets/web/bridge.js'), 'utf8'), context);
   const marker = source.indexOf('  // 启动');
   assert.ok(marker > 0, 'startup boundary must be present');
   vm.runInContext(source.slice(0, marker) + `

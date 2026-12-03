@@ -37,7 +37,7 @@ jobs:
           node-version: '22'
 
       - name: Verify WebView reminder logic
-        run: node --test scripts/reminder-ui.test.cjs
+        run: node --test scripts/reminder-ui.test.cjs scripts/platform-bridge.test.cjs
 
       - uses: gradle/actions/setup-gradle@v5
 

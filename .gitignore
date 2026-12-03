@@ -18,3 +18,9 @@ Thumbs.db
 
 # Preview/debug files
 preview/
+
+# Generated iOS project and developer-local state
+ios/Campus.xcodeproj/
+**/xcuserdata/
+*.xcuserstate
+DerivedData/

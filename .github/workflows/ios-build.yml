@@ -1,0 +1,36 @@
+name: iOS offline client
+on:
+  push:
+    branches: [main, codex/ios-offline-client]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --test scripts/reminder-ui.test.cjs scripts/platform-bridge.test.cjs
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml
+      - name: Build and test on simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if x["name"].startswith("iPhone")))')
+          xcodebuild -project ios/Campus.xcodeproj -scheme Campus -destination "platform=iOS Simulator,id=$DEVICE" -resultBundlePath ios/build/Tests.xcresult CODE_SIGNING_ALLOWED=NO test
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ios-test-results
+          path: ios/build/Tests.xcresult
+          if-no-files-found: warn

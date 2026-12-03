@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "status": {
+    "bound": false,
+    "offlineDemo": true,
+    "termConfirmed": true,
+    "termStart": "2026-09-07",
+    "termWeeks": 20
+  },
+  "timetable": {
+    "slots": [
+      {
+        "courseName": "示例：高等数学",
+        "teacher": "示例教师",
+        "classroom": "示例教学楼 A101",
+        "weekday": 1,
+        "start": 1,
+        "end": 2,
+        "weeks": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20
+        ]
+      },
+      {
+        "courseName": "示例：程序设计",
+        "teacher": "示例教师",
+        "classroom": "示例实验室 B202",
+        "weekday": 3,
+        "start": 6,
+        "end": 7,
+        "weeks": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20
+        ]
+      }
+    ]
+  }
+}

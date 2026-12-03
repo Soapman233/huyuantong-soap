@@ -8,10 +8,10 @@
 
   function api(path, body) {
     return new Promise(function (res, rej) {
-      if (!window.Android || !Android.api) { rej(new Error('不在 App 内运行')); return; }
       var id = 'c' + (++seq);
       waiting[id] = { res: res, rej: rej };
-      Android.api(path, body ? JSON.stringify(body) : '', id);
+      try { window.CampusTransport.send('data', path, body, id); }
+      catch (e) { delete waiting[id]; rej(e); }
     });
   }
 
@@ -19,10 +19,10 @@
   /** 本地能力（导航/扫码/开 App），走 Native 桥 */
   function native(path, body) {
     return new Promise(function (res, rej) {
-      if (!window.Native || !Native.api) { rej(new Error('不在 App 内运行')); return; }
       var id = 'n' + (++seq2);
       waiting2[id] = { res: res, rej: rej };
-      Native.api(path, body ? JSON.stringify(body) : '', id);
+      try { window.CampusTransport.send('native', path, body, id); }
+      catch (e) { delete waiting2[id]; rej(e); }
     });
   }
 
@@ -96,6 +96,9 @@
   /** 实际可翻的最大周次：取「学期总周数」和数据里最大周次的最大值 */
   function maxWeek() {
     var m = TERM_WEEKS || 20;
+    if (state.status && state.status.offlineDemo) {
+      p.appendChild(el('<div class="hintbox">iOS 离线示例 · 非真实教务数据 · 仅供浏览</div>'));
+    }
     var tt = state.tt;
     if (tt && tt.slots) {
       tt.slots.forEach(function (s) {
@@ -542,6 +545,7 @@
   }
 
   function showAddCourse(week, weekday, period) {
+    if (state.status && state.status.offlineDemo) { toast('离线示例暂不支持编辑'); return; }
     var mask = el(
       '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
         '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
@@ -3424,6 +3428,7 @@
 
   function switchTab(tab) {
     subPage = null;
+    if (state.status && state.status.offlineDemo) tab = 'schedule';
     state.tab = tab;
     document.querySelectorAll('#tabbar button').forEach(function (b) {
       b.classList.toggle('on', b.dataset.tab === tab);
@@ -3447,6 +3452,11 @@
 
   // 启动
   loadStatus().then(function () {
+    if (state.status && state.status.offlineDemo) {
+      document.getElementById('tabbar').style.display = 'none';
+      state.week = 1;
+      loadTimetable();
+    }
     switchTab('schedule');
     cardNavigationReady = true;
     if (pendingCardNavigation) { window.__openCard(pendingCardNavigation); pendingCardNavigation = null; }
@@ -3465,6 +3475,7 @@
     // 每天首次打开：静默检查一次更新（localStorage 记日期，发现新版弹窗）
     // 失败完全静默 —— 不弹"检查失败"，不打扰使用
     (function () {
+      if (state.status && state.status.offlineDemo) return;
       var today = new Date().toISOString().slice(0, 10);
       if (localStorage.getItem('updLastCheck') === today) return;
       localStorage.setItem('updLastCheck', today);
