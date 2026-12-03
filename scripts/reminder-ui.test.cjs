@@ -92,3 +92,27 @@ test('restoring after a failed native write retries without discarding unsaved e
   assert.equal(a.ui.loadCustom()[0].courseName, '未保存的新课程');
   assert.equal(a.requests.length, 2);
 });
+
+
+test('widget navigation waits for startup, ignores unknown routes and opens exact details', () => {
+  const start = source.indexOf('  window.__openCard = function');
+  const end = source.indexOf('  window.__setTab =', start);
+  assert.ok(start > 0 && end > start);
+  const calls = [];
+  const context = vm.createContext({ window: {}, cardNavigationReady: false, pendingCardNavigation: null,
+    switchTab(t) { calls.push(t); }, drawQzPage() { calls.push('wallet'); }, drawElec() { calls.push('utilities'); }
+  });
+  vm.runInContext(source.slice(start, end), context);
+  context.window.__openCard('wallet');
+  assert.deepEqual(calls, []);
+  assert.equal(context.pendingCardNavigation, 'wallet');
+  context.cardNavigationReady = true;
+  context.window.__openCard(context.pendingCardNavigation);
+  assert.deepEqual(calls.splice(0), ['services', 'wallet']);
+  context.window.__openCard('utilities');
+  assert.deepEqual(calls.splice(0), ['services', 'utilities']);
+  context.window.__openCard('course');
+  assert.deepEqual(calls.splice(0), ['schedule']);
+  context.window.__openCard("');alert(1);//");
+  assert.deepEqual(calls, []);
+});

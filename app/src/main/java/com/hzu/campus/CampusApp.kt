@@ -44,6 +44,7 @@ class CampusApp : Application() {
         runCatching {
             ClassReminder.ensureChannel(this)
             ClassAlarmWorker.schedule(this)
+            com.hzu.campus.ui.InfoCardRefreshWorker.schedule(this)
         }
         thread(start = true, isDaemon = true, name = "class-check") {
             runCatching { com.hzu.campus.ui.ReminderScheduler.dataChanged(this@CampusApp) }

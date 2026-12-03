@@ -17,6 +17,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
     private var pendingExit = false
+    private var pageReady = false
+    private var pendingNavigation: Intent? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,7 +39,14 @@ class MainActivity : AppCompatActivity() {
             @SuppressLint("SetJavaScriptEnabled")
             allowUniversalAccessFromFileURLs = true
         }
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (url == "file:///android_asset/web/index.html") {
+                    pageReady = true
+                    pendingNavigation?.let { handleNewIntent(it) }
+                }
+            }
+        }
 
         // 🔴 必须：WebView 默认不实现 confirm()/alert()
         web.webChromeClient = object : WebChromeClient() {
@@ -109,13 +118,10 @@ class MainActivity : AppCompatActivity() {
 
         web.loadUrl("file:///android_asset/web/index.html")
 
-        // 长按图标快捷方式：?page=study 等直达对应板块（航院通 hyt_page 同款）
-        intent?.getStringExtra("page")?.let { page ->
-            web.postDelayed({
-                web.evaluateJavascript("window.__setTab && window.__setTab('$page')", null)
-            }, 600)
-        }
         handleNewIntent(intent)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { handleBack() }
+        })
 
     }
 
@@ -182,14 +188,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleNewIntent(i: Intent?) {
-        val page = i?.getStringExtra("page") ?: return
-        if (::web.isInitialized) {
-            web.evaluateJavascript("window.__setTab && window.__setTab('$page')", null)
-        }
+        pendingNavigation = i
+        if (!pageReady || i == null) return
+        val card = i.getStringExtra("card")?.takeIf { it in listOf("wallet", "utilities", "course") }
+        val page = i.getStringExtra("page")?.takeIf { it in listOf("schedule", "services", "study", "me", "workbench") }
+        if (card != null) web.evaluateJavascript("window.__openCard && window.__openCard(${org.json.JSONObject.quote(card)})", null)
+        else if (page != null) web.evaluateJavascript("window.__setTab && window.__setTab(${org.json.JSONObject.quote(page)})", null)
+        pendingNavigation = null
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    private fun handleBack() {
         if (::web.isInitialized && web.canGoBack()) {
             web.goBack()
             return

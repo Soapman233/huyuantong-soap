@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.*
 import com.hzu.campus.data.InfoCardStore
+import com.hzu.campus.data.InfoCardOptions
 
 /** Each widget instance owns its selection; Cancel leaves its previous selection intact. */
 class InfoCardConfigActivity : Activity() {
@@ -23,27 +24,40 @@ class InfoCardConfigActivity : Activity() {
         setContentView(scroll)
         layout.addView(TextView(this).apply { text = "桌面信息卡"; textSize = 24f })
         layout.addView(TextView(this).apply { text = "为这张卡片选择内容。余额展示应用最近一次查询结果，水电跟随当前选择的寝室。"; textSize = 15f })
-        val group = RadioGroup(this)
-        val titles = listOf("下节课", "易校园水电", "趣智钱包")
-        titles.forEachIndexed { index, title -> group.addView(RadioButton(this).apply { this.id = index + 1; text = title; minHeight = (56*density).toInt() }) }
-        val selection = savedInstanceState?.getInt("selection") ?: (InfoCardStore.kinds.indexOf(InfoCardStore.kind(this, id)).coerceAtLeast(0) + 1)
-        group.check(selection)
-        layout.addView(group)
+        val initial = savedInstanceState?.getString("options")?.let { InfoCardOptions.decode(it) }
+            ?: InfoCardStore.options(this, id)
+        val checks = listOf("下节课", "易校园水电", "趣智钱包").mapIndexed { index, title ->
+            CheckBox(this).apply { text = title; isChecked = InfoCardStore.kinds[index] in initial.contents; layout.addView(this) }
+        }
+        val hidden = CheckBox(this).apply { text = "隐私模式：隐藏课程、地点和余额"; isChecked = initial.hidden; layout.addView(this) }
+        val background = CheckBox(this).apply { text = "允许后台刷新余额（约每小时，受省电影响）"; isChecked = initial.background; layout.addView(this) }
+        val horizontal = CheckBox(this).apply { text = "宽卡片并排显示（窄卡片自动纵向）"; isChecked = initial.horizontal; layout.addView(this) }
+        layout.addView(TextView(this).apply { text = "配色" })
+        val themes = listOf("light", "dark", "blue")
+        val theme = Spinner(this).apply {
+            adapter = ArrayAdapter(this@InfoCardConfigActivity, android.R.layout.simple_spinner_dropdown_item, listOf("浅色", "深色", "蓝色"))
+            setSelection(themes.indexOf(initial.theme).coerceAtLeast(0)); layout.addView(this)
+        }
+        readOptions = { InfoCardOptions(checks.mapIndexedNotNull { i, c -> InfoCardStore.kinds[i].takeIf { c.isChecked } },
+            hidden.isChecked, background.isChecked, themes[theme.selectedItemPosition], horizontal.isChecked) }
         layout.addView(Button(this).apply {
             text = "保存到桌面"
             setOnClickListener {
-                InfoCardStore.save(this@InfoCardConfigActivity, id, InfoCardStore.kinds[group.checkedRadioButtonId - 1])
+                val options = readOptions!!.invoke()
+                if (options.contents.isEmpty()) { Toast.makeText(this@InfoCardConfigActivity, "至少选择一项内容", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                InfoCardStore.saveOptions(this@InfoCardConfigActivity, id, options)
+                InfoCardRefreshWorker.schedule(this@InfoCardConfigActivity)
                 InfoCardWidget.update(this@InfoCardConfigActivity, id)
                 setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
                 finish()
             }
         })
         layout.addView(Button(this).apply { text = "取消"; setOnClickListener { finish() } })
-        selectionGroup = group
+
     }
-    private var selectionGroup: RadioGroup? = null
+    private var readOptions: (() -> InfoCardOptions)? = null
     override fun onSaveInstanceState(outState: Bundle) {
-        selectionGroup?.let { outState.putInt("selection", it.checkedRadioButtonId) }
+        readOptions?.let { outState.putString("options", it().encode()) }
         super.onSaveInstanceState(outState)
     }
 }
