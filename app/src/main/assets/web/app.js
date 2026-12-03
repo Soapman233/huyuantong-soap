@@ -96,9 +96,6 @@
   /** 实际可翻的最大周次：取「学期总周数」和数据里最大周次的最大值 */
   function maxWeek() {
     var m = TERM_WEEKS || 20;
-    if (state.status && state.status.offlineDemo) {
-      p.appendChild(el('<div class="hintbox">iOS 离线示例 · 非真实教务数据 · 仅供浏览</div>'));
-    }
     var tt = state.tt;
     if (tt && tt.slots) {
       tt.slots.forEach(function (s) {
@@ -307,6 +304,10 @@
     var MW = maxWeek();
 
     p.innerHTML = '';
+
+    if (state.status && state.status.offlineDemo) {
+      p.appendChild(el('<div class="hintbox">iOS 离线示例 · 非真实教务数据 · 仅供浏览</div>'));
+    }
 
     // 顶栏
     p.appendChild(el(

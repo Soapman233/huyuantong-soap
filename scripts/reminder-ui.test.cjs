@@ -26,8 +26,10 @@ function app() {
   const marker = source.indexOf('  // 启动');
   assert.ok(marker > 0, 'startup boundary must be present');
   vm.runInContext(source.slice(0, marker) + `
-    window.test = { saveCustom, loadCustom, restoreCustom, actualWeek, currentWeek, loadTimetable,
+    window.test = { saveCustom, loadCustom, restoreCustom, actualWeek, currentWeek, maxWeek, loadTimetable,
       setTerm(start, confirmed) { TERM_START = start; state.status = { termConfirmed: confirmed }; },
+      setFixture(fixture) { state.status = fixture.status; state.tt = fixture.timetable;
+        TERM_START = fixture.status.termStart; TERM_WEEKS = fixture.status.termWeeks; },
       setCached() { state.tab = 'me'; state.tt = { slots: [] }; }
     };
   })();`, context);
@@ -44,6 +46,16 @@ test('week calibration respects campus midnight, preterm days and confirmation',
   a.at('2026-09-06T23:59:59+08:00'); assert.equal(a.ui.actualWeek(), 0);
   a.at('2026-09-13T23:59:59+08:00'); assert.equal(a.ui.actualWeek(), 1);
   a.at('2026-09-14T00:00:00+08:00'); assert.equal(a.ui.actualWeek(), 2);
+});
+
+test('offline timetable week calculation works without a page DOM', () => {
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, '../shared/fixtures/offline-timetable.json'), 'utf8'));
+  const a = app();
+  a.ui.setFixture(fixture);
+  assert.equal(a.ui.maxWeek(), 20);
+  fixture.timetable.slots[0].weeks.push(22);
+  a.ui.setFixture(fixture);
+  assert.equal(a.ui.maxWeek(), 22);
 });
 
 test('rapid edits serialize native writes and deleting the last course sends an empty list', async () => {

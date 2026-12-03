@@ -2,5 +2,7 @@
 /gradlew.bat text eol=crlf
 # Preserve the README's existing CRLF without flagging it as trailing whitespace.
 /README.md whitespace=cr-at-eol
+# The shared frontend is also tracked with CRLF; preserve its existing endings.
+/app/src/main/assets/web/app.js whitespace=cr-at-eol
 
 /scripts/ios-simulator-test.sh text eol=lf
