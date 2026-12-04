@@ -29,7 +29,8 @@ final class AcademicModel: ObservableObject {
             snapshot = next
             message = nil
         } catch {
-            message = (error as? CampusError)?.localizedDescription ?? CampusError.invalidResponse.localizedDescription
+            message = error is CampusVaultFailure ? CampusError.storage.localizedDescription
+                : (error as? CampusError)?.localizedDescription ?? CampusError.invalidResponse.localizedDescription
         }
     }
     func logout() {

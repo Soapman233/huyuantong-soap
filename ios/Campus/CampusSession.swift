@@ -82,6 +82,10 @@ struct CampusSnapshot: Codable {
     var timetable: AcademicTimetable?
 }
 
+struct CampusVaultFailure: Error {
+    let status: OSStatus
+}
+
 /// One atomic account snapshot avoids mixing an old account's cache with a new session.
 struct CampusVault {
     var account = "academic-session-v1"
@@ -97,7 +101,8 @@ struct CampusVault {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data,
+        guard status == errSecSuccess else { throw CampusVaultFailure(status: status) }
+        guard let data = result as? Data,
               let snapshot = try? JSONDecoder().decode(CampusSnapshot.self, from: data) else { throw CampusError.storage }
         return snapshot
     }
@@ -109,11 +114,11 @@ struct CampusVault {
         if status == errSecItemNotFound {
             status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
         }
-        guard status == errSecSuccess else { throw CampusError.storage }
+        guard status == errSecSuccess else { throw CampusVaultFailure(status: status) }
     }
     func clear() throws {
         let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw CampusError.storage }
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw CampusVaultFailure(status: status) }
     }
 }
 

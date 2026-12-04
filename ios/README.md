@@ -47,10 +47,11 @@ open ios/Campus.xcodeproj
 ```sh
 xcrun simctl list devices available
 xcodebuild -project ios/Campus.xcodeproj -scheme Campus \
-  -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO test
+  -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
 ```
 
-模拟器构建不需要填写开发者签名；真机需在 Xcode Signing 中配置自己的 Team 和可用 Bundle ID。
+模拟器构建使用本地 ad-hoc 签名（`CODE_SIGN_IDENTITY=-`），无需开发者证书；保留签名供 Keychain 权限识别，不能关闭签名。
+真机需在 Xcode Signing 中配置自己的 Team 和可用 Bundle ID。
 不要把证书、账号、签名材料提交仓库。尚无发布图标或商店配置，这不是可发布的 iOS 版本。
 
 ## 验收
