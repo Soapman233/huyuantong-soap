@@ -53,4 +53,14 @@ final class OfflineTimetableUITests: XCTestCase {
         XCTAssertTrue(text(app, "示例：高等数学").waitForExistence(timeout: 20))
         XCTAssertTrue(text(app, "第 1 周").exists)
     }
+
+    func testAcademicEntryDoesNotStartLoginAutomatically() {
+        let app = XCUIApplication()
+        app.launch()
+        app.tabBars.buttons["教务课表"].tap()
+        XCTAssertTrue(app.buttons["登录教务网页"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["读取 / 刷新课表"].exists)
+        app.tabBars.buttons["离线示例"].tap()
+        XCTAssertTrue(text(app, "iOS 离线示例").waitForExistence(timeout: 10))
+    }
 }
