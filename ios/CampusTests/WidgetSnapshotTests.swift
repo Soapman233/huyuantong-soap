@@ -2,6 +2,17 @@ import XCTest
 @testable import Campus
 
 final class WidgetSnapshotTests: XCTestCase {
+    func testConfiguredAppGroupContainerIsWritable() throws {
+        let store = try WidgetSnapshotStore.shared()
+        let original = try store.read()
+        defer { try? store.write(original) }
+        var snapshot = WidgetSnapshot.empty
+        snapshot.wallet = BalanceCard(title: "共享测试", value: "¥1.00", updatedAt: Date())
+        try store.write(snapshot)
+        XCTAssertEqual(try WidgetSnapshotStore.shared().read().wallet?.value, "¥1.00")
+        try store.write(.empty)
+        XCTAssertNil(try store.read().wallet)
+    }
     func testSnapshotRoundTripAndClearing() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
