@@ -22,6 +22,7 @@ preview/
 # Generated iOS project and developer-local state
 ios/Campus.xcodeproj/
 ios/Generated/
+ios/Campus/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 **/xcuserdata/
 *.xcuserstate
 DerivedData/

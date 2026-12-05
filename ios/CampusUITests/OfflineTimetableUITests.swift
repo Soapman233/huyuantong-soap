@@ -63,4 +63,17 @@ final class OfflineTimetableUITests: XCTestCase {
         app.tabBars.buttons["离线示例"].tap()
         XCTAssertTrue(text(app, "iOS 离线示例").waitForExistence(timeout: 10))
     }
+    func testLifeAndCardEntriesDoNotRequestCredentialsAutomatically() {
+        let app = XCUIApplication()
+        app.launch()
+        app.tabBars.buttons["生活余额"].tap()
+        XCTAssertTrue(app.buttons["绑定钱包"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["打开易校园官方登录"].exists)
+        XCTAssertEqual(app.webViews.count, 0)
+        capture("life-unbound")
+        app.tabBars.buttons["卡片与提醒"].tap()
+        XCTAssertTrue(app.switches["向桌面卡片共享摘要"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.switches["向桌面卡片共享摘要"].value as? String, "0")
+        capture("card-settings-default")
+    }
 }

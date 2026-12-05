@@ -18,6 +18,7 @@ final class LifeServicesTests: XCTestCase {
     func testMissingBalanceIsNeverZero() throws {
         XCTAssertThrowsError(try LifeClient.parseWallet(["data": [:]]))
         XCTAssertThrowsError(try LifeClient.parseWallet(["data": ["money": true]]))
+        XCTAssertThrowsError(try LifeClient.parseWallet(["data": ["money": "12invalid"]]))
         XCTAssertEqual(try LifeClient.parseWallet(["data": ["money": "0.00"]]).value, "¥0.00")
         XCTAssertThrowsError(try LifeClient.parseUtilities(["data": ["surplusList": []]], fallback: "宿舍"))
         XCTAssertEqual(try LifeClient.parseUtilities(["data": ["surplusList": [["mdname": "电", "totalSurplus": "12.5"]]]], fallback: "A101").title, "A101")

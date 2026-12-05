@@ -149,6 +149,7 @@ enum LifeClient {
     }
     static func parseWallet(_ root: [String: Any]) throws -> BalanceCard {
         guard let data = root["data"] as? [String: Any], let money = string(data["money"]),
+              money.range(of: #"^-?[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil,
               Decimal(string: money, locale: Locale(identifier: "en_US_POSIX")) != nil else { throw LifeError.format }
         return BalanceCard(title: "趣智钱包", value: "¥" + money, updatedAt: Date())
     }

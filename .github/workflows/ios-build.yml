@@ -23,6 +23,7 @@ jobs:
       - name: Generate Xcode project
         run: |
           brew install xcodegen
+          swift scripts/ios-generate-icon.swift ios/Campus/Assets.xcassets/AppIcon.appiconset/AppIcon.png
           xcodegen generate --spec ios/project.yml
       - name: Package browser preview
         run: |
@@ -34,7 +35,7 @@ jobs:
           codesign -d --entitlements :- "$APP"
           ditto -c -k --sequesterRsrc --keepParent "$APP" ios/build/preview/Campus.app.zip
           shasum -a 256 ios/build/preview/Campus.app.zip > ios/build/preview/SHA256SUMS.txt
-          printf 'Commit: %s\nSimulator build only; synthetic offline data. Not an iPhone installation package.\n' "$GITHUB_SHA" > ios/build/preview/BUILD.txt
+          printf 'Commit: %s\nSimulator build only; no account data bundled. Not an iPhone installation package.\n' "$GITHUB_SHA" > ios/build/preview/BUILD.txt
       - name: Upload Appetize-compatible simulator package
         uses: actions/upload-artifact@v6
         with:
@@ -47,6 +48,10 @@ jobs:
           if-no-files-found: error
       - name: Build and test on simulator
         run: bash scripts/ios-simulator-test.sh
+      - name: Verify unsigned device archive
+        run: |
+          xcodebuild -project ios/Campus.xcodeproj -scheme Campus -configuration Release -destination 'generic/platform=iOS' -archivePath ios/build/Campus.xcarchive CODE_SIGNING_ALLOWED=NO archive
+          test -d ios/build/Campus.xcarchive/Products/Applications/Campus.app/PlugIns/CampusWidgets.appex
       - name: Export test screenshots
         if: always()
         run: |

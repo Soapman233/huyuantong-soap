@@ -33,7 +33,7 @@ final class CourseReminders {
         do {
             guard let snapshot = try CampusVault().read(), snapshot.authRequired != true,
                   let term = snapshot.calendar, let table = snapshot.timetable else { return "请登录、同步课表并确认学期日期" }
-            let minutes = UserDefaults.standard.integer(forKey: "reminders.minutes")
+            let minutes = UserDefaults.standard.object(forKey: "reminders.minutes") as? Int ?? 10
             let otherCount = pending.filter { !$0.identifier.hasPrefix(prefix) }.count
             let events = CourseClock.reminders(slots: table.slots, term: term, now: Date(), minutes: minutes, limit: max(0, 60 - otherCount))
             for event in events {
