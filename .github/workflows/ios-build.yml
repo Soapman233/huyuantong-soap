@@ -28,6 +28,7 @@ jobs:
       - name: Package browser preview
         run: |
           mkdir -p ios/build/preview
+          cp ios/Campus/Assets.xcassets/AppIcon.appiconset/AppIcon.png ios/build/preview/app-icon.png
           xcodebuild -project ios/Campus.xcodeproj -scheme Campus -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build/PreviewDerived ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build
           APP=ios/build/PreviewDerived/Build/Products/Debug-iphonesimulator/Campus.app
           lipo "$APP/Campus" -verify_arch arm64 x86_64
