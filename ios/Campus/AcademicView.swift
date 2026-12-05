@@ -16,6 +16,7 @@ final class AcademicModel: ObservableObject {
             try vault.save(fresh)
             snapshot = fresh
             message = "网页登录完成，请选择学年学期后读取课表。"
+            changed()
         } catch { message = CampusError.storage.localizedDescription }
     }
     func refresh(year: String, term: String) async {
@@ -24,19 +25,39 @@ final class AcademicModel: ObservableObject {
         defer { busy = false }
         do {
             let (table, cookies) = try await AcademicClient.fetch(cookies: next.cookies, year: year, term: term)
+            if next.timetable?.year != year || next.timetable?.term != term { next.calendar = nil }
             next.timetable = table; next.cookies = cookies
+            next.authRequired = false
             try vault.save(next)
             snapshot = next
             message = nil
+            changed()
         } catch {
+            if case CampusError.auth = error, var stale = snapshot {
+                stale.authRequired = true
+                do { try vault.save(stale); snapshot = stale; changed() }
+                catch { message = CampusError.storage.localizedDescription; return }
+            }
             message = error is CampusVaultFailure ? CampusError.storage.localizedDescription
                 : (error as? CampusError)?.localizedDescription ?? CampusError.invalidResponse.localizedDescription
         }
     }
     func logout() {
         guard !busy else { return }
-        do { try vault.clear(); snapshot = nil; message = "已清除本机教务会话和缓存。" }
+        do { try vault.clear(); snapshot = nil; message = "已清除本机教务会话和缓存。"; changed() }
         catch { message = CampusError.storage.localizedDescription }
+    }
+    func confirmCalendar(date: Date, weeks: Int) {
+        guard !busy, var next = snapshot, next.timetable != nil else { return }
+        let calendar = TermCalendar.make(date: date, weeks: weeks)
+        guard calendar.start != nil else { message = "请选择第一周的星期一，学期周数为 1–30。"; return }
+        next.calendar = calendar
+        do { try vault.save(next); snapshot = next; message = "已确认校园时区的学期起始日。"; changed() }
+        catch { message = CampusError.storage.localizedDescription }
+    }
+    private func changed() {
+        if let error = CardPublisher.refresh() { message = (message.map { $0 + "\n" } ?? "") + error }
+        Task { _ = await CourseReminders.shared.rebuild() }
     }
 }
 
@@ -45,6 +66,8 @@ struct AcademicView: View {
     @State private var showLogin = false
     @State private var year = String(Calendar.current.component(.year, from: Date()))
     @State private var term = "3"
+    @State private var monday = TermCalendar.calendar.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
+    @State private var weekCount = 20
     var body: some View {
         NavigationStack {
             Form {
@@ -71,10 +94,18 @@ struct AcademicView: View {
                 }
                 if let message = model.message { Section { Text(message).foregroundStyle(.secondary) } }
                 if let table = model.snapshot?.timetable {
+                    Section("按周浏览与学期设置") {
+                        NavigationLink("打开周课表") { ScheduleWeekView(table: table, calendar: model.snapshot?.calendar) }
+                        if let term = model.snapshot?.calendar { Text("已确认：\(term.monday) 起，共 \(term.weeks) 周").font(.caption) }
+                        DatePicker("第一周星期一", selection: $monday, displayedComponents: .date)
+                            .environment(\.timeZone, TermCalendar.calendar.timeZone)
+                        Stepper("学期 \(weekCount) 周", value: $weekCount, in: 1...30)
+                        Button("确认学期日期") { model.confirmCalendar(date: monday, weeks: weekCount) }.disabled(model.busy)
+                    }
                     Section("最近成功读取的课表") {
                         Text("\(table.year) 学年 · \(table.term == "3" ? "第一" : "第二")学期")
                         Text("更新时间：\(table.fetchedAt.formatted(date: .numeric, time: .shortened))").font(.caption)
-                        Text("以下为缓存内容；刷新失败时保留。当前列表仅含固定周课表，实践课程暂未展示。")
+                        Text("以下为缓存内容；刷新失败时保留。原始周次在列表中完整展示。")
                             .font(.caption).foregroundStyle(.secondary)
                         if table.courses.isEmpty { Text("所选学期没有固定周课程。") }
                         ForEach(Array(table.courses.enumerated()), id: \.offset) { _, course in
@@ -82,6 +113,17 @@ struct AcademicView: View {
                                 Text(course.name).font(.headline)
                                 Text("星期\(course.weekday) · \(course.periods) 节 · \(course.weeks)")
                                 Text("\(course.room)  \(course.teacher)").foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if let practice = table.practice, !practice.isEmpty {
+                        Section("实践课程（无固定星期和节次）") {
+                            ForEach(Array(practice.enumerated()), id: \.offset) { _, course in
+                                VStack(alignment: .leading) {
+                                    Text(course.name).font(.headline)
+                                    Text(course.weeks)
+                                    Text("\(course.room)  \(course.teacher)").foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }

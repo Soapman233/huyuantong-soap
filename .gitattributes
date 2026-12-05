@@ -6,3 +6,4 @@
 /app/src/main/assets/web/app.js whitespace=cr-at-eol
 
 /scripts/ios-simulator-test.sh text eol=lf
+/.gitignore whitespace=cr-at-eol

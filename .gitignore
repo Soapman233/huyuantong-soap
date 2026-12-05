@@ -21,6 +21,7 @@ preview/
 
 # Generated iOS project and developer-local state
 ios/Campus.xcodeproj/
+ios/Generated/
 **/xcuserdata/
 *.xcuserstate
 DerivedData/

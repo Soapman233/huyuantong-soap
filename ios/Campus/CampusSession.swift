@@ -54,6 +54,19 @@ struct AcademicCourse: Codable, Equatable {
     let weekday: String
     let periods: String
     let weeks: String
+    func slot(id: String) -> ScheduleSlot? {
+        guard let day = Int(weekday), (1...7).contains(day), let period = CourseParsing.periods(periods),
+              let parsedWeeks = CourseParsing.weeks(weeks) else { return nil }
+        return ScheduleSlot(id: id, name: name, room: room, teacher: teacher, weekday: day,
+                            first: period.lowerBound, last: period.upperBound, weeks: parsedWeeks)
+    }
+}
+
+struct AcademicPractice: Codable, Equatable {
+    let name: String
+    let teacher: String
+    let room: String
+    let weeks: String
 }
 
 struct AcademicTimetable: Codable {
@@ -61,6 +74,8 @@ struct AcademicTimetable: Codable {
     let term: String
     let fetchedAt: Date
     let courses: [AcademicCourse]
+    var practice: [AcademicPractice]? = nil
+    var slots: [ScheduleSlot] { courses.enumerated().compactMap { $0.element.slot(id: String($0.offset)) } }
     static func parse(_ data: Data, year: String, term: String) throws -> Self {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rows = root["kbList"] as? [[String: Any]] else { throw CampusError.invalidResponse }
@@ -73,13 +88,25 @@ struct AcademicTimetable: Codable {
                                   room: row["cdmc"] as? String ?? "", weekday: day,
                                   periods: periods, weeks: weeks)
         }
-        return Self(year: year, term: term, fetchedAt: Date(), courses: courses)
+        var practice: [AcademicPractice] = []
+        if let raw = root["sjkList"] {
+            guard let rows = raw as? [[String: Any]] else { throw CampusError.invalidResponse }
+            practice = try rows.map { row in
+                guard let name = row["kcmc"] as? String, !name.isEmpty else { throw CampusError.invalidResponse }
+                return AcademicPractice(name: name, teacher: row["jsxm"] as? String ?? "",
+                                        room: row["cdmc"] as? String ?? "",
+                                        weeks: (row["qsjsz"] ?? row["sjkcgs"]) as? String ?? "待学校安排")
+            }
+        }
+        return Self(year: year, term: term, fetchedAt: Date(), courses: courses, practice: practice)
     }
 }
 
 struct CampusSnapshot: Codable {
     var cookies: [SessionCookie]
     var timetable: AcademicTimetable?
+    var calendar: TermCalendar? = nil
+    var authRequired: Bool? = nil
 }
 
 struct CampusVaultFailure: Error {

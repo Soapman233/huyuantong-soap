@@ -7,12 +7,17 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1,2'
+    CAMPUS_APP_GROUP: group.com.soap.huyuantong
 targets:
   Campus:
     type: application
     platform: iOS
+    dependencies:
+      - target: CampusWidgets
+        embed: true
     sources:
       - path: Campus
+      - path: Shared
       - path: ../app/src/main/assets/web
         type: folder
         buildPhase: resources
@@ -22,11 +27,39 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.soap.huyuantong.ios
         GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: Campus/Campus.entitlements
+        INFOPLIST_KEY_CampusAppGroup: $(CAMPUS_APP_GROUP)
         INFOPLIST_KEY_CFBundleDisplayName: 湖院通离线预览
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         MARKETING_VERSION: '0.1.0'
         CURRENT_PROJECT_VERSION: '1'
+    info:
+      path: Generated/Campus-Info.plist
+      properties:
+        CampusAppGroup: $(CAMPUS_APP_GROUP)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.soap.huyuantong.ios
+            CFBundleURLSchemes: [huyuantong]
+  CampusWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [CampusWidgets, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.soap.huyuantong.ios.widgets
+        CODE_SIGN_ENTITLEMENTS: CampusWidgets/CampusWidgets.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        MARKETING_VERSION: '0.1.0'
+        CURRENT_PROJECT_VERSION: '1'
+    info:
+      path: Generated/Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: 湖院通卡片
+        CampusAppGroup: $(CAMPUS_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   CampusTests:
     type: bundle.unit-test
     platform: iOS
