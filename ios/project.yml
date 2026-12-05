@@ -38,6 +38,8 @@ targets:
     info:
       path: Generated/Campus-Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CampusAppGroup: $(CAMPUS_APP_GROUP)
         CFBundleURLTypes:
           - CFBundleURLName: com.soap.huyuantong.ios
@@ -57,6 +59,8 @@ targets:
     info:
       path: Generated/Widgets-Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: 湖院通卡片
         CampusAppGroup: $(CAMPUS_APP_GROUP)
         NSExtension:
