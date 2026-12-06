@@ -15,6 +15,8 @@ const shot=async name=>{const r=await send('Page.captureScreenshot',{format:'png
 await send('Runtime.enable');await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
 await send('Page.navigate',{url:pathToFileURL(resolve('design/android-v1/index.html')).href});await pause(700);
+await evalJS('document.fonts.ready.then(()=>true)');
+if(!await evalJS(`document.fonts.check('500 16px "Campus Sans"','湖院通')`))throw Error('Offline preview font did not load');
 const routes=await evalJS('window.DESIGN_SCREENS');if(!routes?.length)throw Error('No screens rendered');
 await shot('desktop');
 const failures=[];
