@@ -4,14 +4,48 @@
 (function () {
   'use strict';
 
-  var seq = 0, waiting = {}, state = { tab: 'schedule', tt: null, week: null };
+  var UI = window.CampusUI;
+  var seq = 0, waiting = {}, state = { tab: 'schedule', tt: null, week: null, scheduleView: 'week', weekends: true };
+  var timetableRequest = 0, statusRequest = 0, labelId = 0;
+  var themeMode = localStorage.getItem('campus.theme') || 'system';
+  var amountsHidden = localStorage.getItem('campus.hideAmounts') === 'true';
+  function amount(v) { return esc(UI.money(v, amountsHidden)); }
+  function applyTheme(mode, systemDark) {
+    themeMode = ['light', 'dark', 'system'].indexOf(mode) >= 0 ? mode : 'system';
+    var dark = themeMode === 'dark' || (themeMode === 'system' && (systemDark === undefined ? window.matchMedia('(prefers-color-scheme: dark)').matches : systemDark));
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    localStorage.setItem('campus.theme', themeMode);
+  }
+  function pageHeader(title, subtitle, actions) {
+    page().appendChild(el('<p class="eyebrow">湖院通 · CAMPUS LIFE</p><div class="head"><h1>' + esc(title) + '</h1><div class="sp"></div>' + (actions || '') + '</div><p class="page-subtitle">' + esc(subtitle) + '</p>'));
+  }
+  function sectionTitle(title) { return el('<h2 class="section-title">' + esc(title) + '</h2>'); }
+  function showSheet(mask) {
+    var previous = document.activeElement;
+    mask.classList.add('sheet-mask');
+    var panel = mask.firstElementChild;
+    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.tabIndex = -1;
+    panel.setAttribute('aria-label', panel.querySelector('h2') ? panel.querySelector('h2').textContent : '详情');
+    var remove = mask.remove.bind(mask);
+    mask.remove = function () { remove(); if (previous && previous.isConnected) previous.focus(); };
+    document.body.appendChild(mask); panel.focus();
+    mask.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab') return;
+      var items = Array.from(panel.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]')).filter(function (n) { return n.getClientRects().length; });
+      if (!items.length) { e.preventDefault(); return; }
+      var first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+  }
 
   function api(path, body) {
     return new Promise(function (res, rej) {
       if (!window.Android || !Android.api) { rej(new Error('不在 App 内运行')); return; }
       var id = 'c' + (++seq);
-      waiting[id] = { res: res, rej: rej };
-      Android.api(path, body ? JSON.stringify(body) : '', id);
+      waiting[id] = { res: res, rej: rej, route: path };
+      try { Android.api(path, body ? JSON.stringify(body) : '', id); }
+      catch (e) { delete waiting[id]; rej(e); }
     });
   }
 
@@ -22,7 +56,8 @@
       if (!window.Native || !Native.api) { rej(new Error('不在 App 内运行')); return; }
       var id = 'n' + (++seq2);
       waiting2[id] = { res: res, rej: rej };
-      Native.api(path, body ? JSON.stringify(body) : '', id);
+      try { Native.api(path, body ? JSON.stringify(body) : '', id); }
+      catch (e) { delete waiting2[id]; rej(e); }
     });
   }
 
@@ -36,7 +71,11 @@
       // mock/网页场景传的是字符串。两种都兼容。
       r = (typeof json === 'string') ? JSON.parse(json) : json;
     } catch (e) { w.rej(e); return; }
-    if (r && r.ok) w.res(r.data === undefined ? r : r.data);
+    if (r && r.ok) {
+      if (['/qzBind', '/qzBindPwd', '/qzUnbind'].indexOf(w.route) >= 0) localStorage.removeItem('qz_month_bills_v1');
+      if (['/ujingLogin', '/ujingUnbind'].indexOf(w.route) >= 0) localStorage.removeItem('ujing_month_stats_v1');
+      w.res(r.data === undefined ? r : r.data);
+    }
     else {
       var e2 = new Error((r && r.error) || '请求失败');
       e2.kind = r && r.kind;
@@ -59,6 +98,10 @@
   function el(html) {
     var d = document.createElement('div');
     d.innerHTML = html.trim();
+    d.querySelectorAll('.field').forEach(function (field) {
+      var label = field.querySelector('label'), input = field.querySelector('input,select,textarea');
+      if (label && input) { if (!input.id) input.id = 'field-' + (++labelId); label.htmlFor = input.id; }
+    });
     // 多个顶层节点时包一层，保证整个片段都进 DOM；
     // 否则只有第一个节点被加入，后面的（比如表单的密码框）会凭空消失。
     if (d.children.length === 1) return d.firstElementChild;
@@ -107,6 +150,91 @@
 
   function todayWeekday() { var d = new Date(Date.now() + 8 * 3600000).getUTCDay(); return d === 0 ? 7 : d; }
 
+  function todayData() {
+    return UI.daily((state.tt ? state.tt.slots : []).concat(loadCustom()), actualWeek(), Date.now(), PERIODS, !!(state.status && state.status.termConfirmed));
+  }
+  function drawCourseSummary(root) {
+    var d = todayData(), s = d.course;
+    var labels = { uncalibrated: '确认学期后显示今天的课程', ongoing: '正在上课', next: '下一节课', finished: '今天的课程已结束', empty: '今天没有课程' };
+    var hero = el('<button class="course-hero" id="courseHero"><span class="hero-label">' + labels[d.kind] + '</span><h2>' + esc(s ? s.courseName : d.kind === 'uncalibrated' ? '校准你的学期' : '留一点时间给自己') + '</h2><p>' +
+      esc(s ? (s.classroom || '地点待定') + ' · ' + PERIODS[s.start - 1].s + '–' + PERIODS[s.end - 1].e : '课程变更请及时同步教务课表') +
+      '</p><footer>' + (s ? (d.concurrent > 1 ? '当前有 ' + d.concurrent + ' 门课程时间重叠 · ' : '') + '今天共 ' + d.items.length + ' 门课 · 查看详情 ›' : d.kind === 'uncalibrated' ? '前往学期设置 ›' : '查看今日日程 ›') + '</footer></button>');
+    hero.onclick = function () {
+      if (d.kind === 'uncalibrated') drawTermSettings();
+      else if (s) showCourse(s);
+      else { state.scheduleView = 'today'; drawSchedule(); }
+    };
+    root.appendChild(hero);
+  }
+  function drawDaily(root) {
+    var d = todayData(), list = el('<div class="card daily-list"></div>');
+    if (!d.items.length) list.appendChild(el('<p class="sub">' + (d.kind === 'uncalibrated' ? '请先确认开学日期，再显示今日日程。' : '今天暂无课程，可在周课表或课程管理中查看其他安排。') + '</p>'));
+    d.items.forEach(function (s) {
+      var row = el('<div class="row linkrow" role="button" tabindex="0"><div class="daily-time">' + PERIODS[s.start - 1].s + '<br>' + PERIODS[s.end - 1].e + '</div><div class="main"><div class="t1">' + esc(s.courseName) + '</div><div class="t2">' + esc((s.classroom || '地点待定') + ' · ' + (s.teacher || '教师待定')) + '</div></div><span class="chev">›</span></div>');
+      row.onclick = function () { showCourse(s); };
+      row.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } };
+      list.appendChild(row);
+    });
+    root.appendChild(list);
+  }
+  function drawAppearance() {
+    subPage = 'appearance';
+    var p = page(); p.innerHTML = '';
+    p.appendChild(el('<div class="head"><button class="icon-btn" id="backBtn" aria-label="返回">‹</button><h1>外观</h1></div><p class="page-subtitle">选择适合你的阅读方式</p>'));
+    p.querySelector('#backBtn').onclick = function () { window.__back(); };
+    var card = el('<div class="card"><h2>显示模式</h2><div class="segbar" id="themeOptions"></div><p class="sub">字号跟随安卓系统字体大小。桌面卡片的配色可在各卡片设置中单独选择。</p></div>');
+    [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].forEach(function (entry) {
+      var button = el('<button class="' + (themeMode === entry[0] ? 'on' : '') + '" aria-pressed="' + (themeMode === entry[0]) + '">' + entry[1] + '</button>');
+      button.onclick = function () {
+        card.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+        native('/appearance', { mode: entry[0] }).then(function (d) {
+          applyTheme(d.mode, d.systemDark); if (subPage === 'appearance') drawAppearance();
+        }).catch(function (e) { toast(e.message); card.querySelectorAll('button').forEach(function (b) { b.disabled = false; }); });
+      };
+      card.querySelector('#themeOptions').appendChild(button);
+    });
+    p.appendChild(card);
+  }
+  function drawWidgetGallery() {
+    subPage = 'widgets'; var p = page(); p.innerHTML = '';
+    p.appendChild(el('<div class="head"><button class="icon-btn" id="backBtn" aria-label="返回">‹</button><h1>桌面卡片</h1></div><p class="page-subtitle">将常用信息放到桌面，自由组合</p>'));
+    p.querySelector('#backBtn').onclick = function () { window.__back(); };
+    [['calendar', '今日课表 / 下节课', '使用已同步的课表与本地课程，点击卡片返回课表。'], ['wallet', '组合信息卡', '可选择下节课、寝室水电和趣智钱包，支持隐私模式与独立配色。']].forEach(function (info) {
+      p.appendChild(el('<div class="card"><div class="ui-icon">' + UI.icon(info[0]) + '</div><h2 style="margin-top:16px">' + info[1] + '</h2><p class="sub">' + info[2] + '</p></div>'));
+    });
+    var button = el('<button class="btn" id="pinCard">选择并添加到桌面</button>');
+    button.onclick = function () { native('/pinWidget').catch(function (e) { toast(e.message); }); };
+    p.appendChild(button);
+    p.appendChild(el('<p class="muted">添加需要桌面启动器确认；未绑定或未同步的服务会显示相应状态，不生成示例余额。</p>'));
+  }
+
+  function showDetails(title, fields) {
+    var mask = el('<div style="position:fixed;inset:0;background:#0006;z-index:220;display:flex;align-items:flex-end"><div style="width:100%;border-radius:24px 24px 0 0;padding:24px;overflow:auto"><h2>' + esc(title) + '</h2>' + fields.map(function (pair) {
+      return '<div class="row"><div class="main">' + esc(pair[0]) + '</div><div class="sub">' + esc(pair[1] == null || pair[1] === '' ? '—' : pair[1]) + '</div></div>';
+    }).join('') + '<button class="btn ghost" style="margin-top:20px">关闭</button></div></div>');
+    mask.querySelector('button').onclick = function () { mask.remove(); };
+    mask.onclick = function (e) { if (e.target === mask) mask.remove(); };
+    showSheet(mask);
+  }
+  function detailRow(row, title, fields) {
+    row.classList.add('linkrow'); row.tabIndex = 0; row.setAttribute('role', 'button');
+    row.onclick = function () { showDetails(title, fields); };
+    row.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } };
+    return row;
+  }
+  function drawPractice() {
+    subPage = 'practice'; var p = page(); p.innerHTML = '';
+    p.appendChild(el('<div class="head"><button class="icon-btn" id="backBtn" aria-label="返回">‹</button><h1>实践课程</h1></div><p class="page-subtitle">无固定节次的课程，以学校安排为准</p>'));
+    p.querySelector('#backBtn').onclick = function () { window.__back(); };
+    var card = el('<div class="card"></div>');
+    var items = state.tt && state.tt.practice || [];
+    if (!items.length) card.appendChild(el('<p class="sub">当前课表没有实践课程。</p>'));
+    items.forEach(function (s) {
+      var row = el('<div class="row"><div class="main"><div class="t1">' + esc(s.courseName) + '</div><div class="t2">' + esc(s.rawZcd || '时间待安排') + '</div></div><span class="chev">›</span></div>');
+      card.appendChild(detailRow(row,s.courseName,[['教师',s.teacher],['地点',s.classroom],['周次',s.rawZcd],['课程性质',s.courseType]]));
+    });
+    p.appendChild(card);
+  }
   // ---------------- 配色 ----------------
   var PALETTE = [
     ['#e3ecff', '#c9dbff'], ['#e6f7ee', '#c6ebd8'], ['#fff2e0', '#ffe0bc'],
@@ -123,8 +251,9 @@
   var studyTab = 'cx';
 
   function drawStudy() {
+    subPage = null;
     var p = page(); p.innerHTML = '';
-    p.appendChild(el('<div class="head"><h1>学习</h1></div>'));
+    pageHeader('学习', '作业、考试和成绩，有序安排');
 
     // 顶部切换条（点击切换，页面本身正常上下滚动）
     var seg = el(
@@ -158,7 +287,8 @@
         if (state.tab === 'study' && studyTab === 'exams') drawStudy();
       }).catch(function (e) {
         root.innerHTML = '';
-        root.appendChild(el('<div class="card"><p class="sub">' + esc(e.message) + '</p></div>'));
+        var errorCard = el('<div class="card"><p class="sub">' + esc(e.message) + '</p><button class="btn ghost">重试</button></div>');
+        errorCard.querySelector('button').onclick = drawStudy; root.appendChild(errorCard);
       });
       return;
     }
@@ -220,7 +350,8 @@
         if (state.tab === 'study' && studyTab === 'grades') drawStudy();
       }).catch(function (e) {
         root.innerHTML = '';
-        root.appendChild(el('<div class="card"><p class="sub">' + esc(e.message) + '</p></div>'));
+        var errorCard = el('<div class="card"><p class="sub">' + esc(e.message) + '</p><button class="btn ghost">重试</button></div>');
+        errorCard.querySelector('button').onclick = drawStudy; root.appendChild(errorCard);
       });
       return;
     }
@@ -257,13 +388,14 @@
       var bodyEl = card.querySelector('.secbody');
       list.forEach(function (i) {
         var scoreColor = parseFloat(i.score) >= 60 ? 'var(--accent)' : 'var(--danger)';
-        bodyEl.appendChild(el(
+        var gradeRow = el(
           '<div class="row">' +
             '<div class="main"><div class="t1">' + esc(i.courseName) + '</div>' +
               '<div class="t2">' + esc(i.credit) + ' 学分 · 绩点 ' + esc(i.gpa) + '</div></div>' +
             '<div class="val" style="color:' + scoreColor + '">' + esc(i.score) + '</div>' +
           '</div>'
-        ));
+        );
+        bodyEl.appendChild(detailRow(gradeRow, i.courseName, [['成绩', i.score], ['学分', i.credit], ['绩点', i.gpa], ['教师', i.teacher], ['学年', i.year], ['学期', i.term]]));
       });
       var head = card.querySelector('.sechead');
       head.onclick = function () {
@@ -299,33 +431,45 @@
   }
 
   function drawSchedule() {
+    subPage = null;
     var p = page();
     var w = state.week == null ? currentWeek() : state.week;
     var MW = maxWeek();
 
     p.innerHTML = '';
 
-    // 顶栏
-    p.appendChild(el(
-      '<div class="head">' +
-        '<h1>课表</h1><div class="sp"></div>' +
-        '<button class="icon-btn" id="btnRefresh" aria-label="刷新">' +
-          '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>' +
-        '</button>' +
-      '</div>'
-    ));
-
+    pageHeader('课表', UI.campusClock(Date.now()).date + ' · ' + (state.status && state.status.termConfirmed ? '学期已校准' : '学期待确认'),
+      '<button class="icon-btn" id="scheduleAdd" aria-label="添加课程">' + UI.icon('plus') + '</button>' +
+      '<button class="icon-btn" id="btnRefresh" aria-label="刷新课表"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button>');
+    document.getElementById('scheduleAdd').onclick = drawCourseManager;
+    document.getElementById('btnRefresh').onclick = function () { loadTimetable(true); };
     var tt = state.tt;
     if (!tt) {
-      p.appendChild(el(
-        '<div class="empty"><div class="ico">📅</div>' +
-        '<h3>还没绑定教务</h3>' +
-        '<p>绑定后这里会显示你的课表、成绩和考试安排。<br>数据只存在这台手机上。</p>' +
-        '<button class="btn" id="goBind">去绑定学号</button></div>'
-      ));
-      document.getElementById('goBind').onclick = function () { switchTab('me'); };
+      var bound = state.status && state.status.bound;
+      var unknown = !state.status && state.statusError;
+      var title = state.ttLoading ? '正在读取课表' : unknown ? '账号状态读取失败' : bound ? '暂时无法读取课表' : '开启你的校园日程';
+      var detail = unknown || state.ttError || (bound ? '读取已同步课程，首次同步需要连接校园网或 aTrust。' : '绑定教务账号后查看课程、成绩和考试。');
+      var empty = el('<div class="empty"><h3>' + esc(title) + '</h3><p>' + esc(detail) + '</p><button class="btn">' + (bound || unknown ? '重试加载' : '绑定教务账号') + '</button></div>');
+      empty.querySelector('button').disabled = !!state.ttLoading;
+      empty.querySelector('button').onclick = function () {
+        if (unknown) loadStatus().then(function () { if (state.tab === 'schedule' && !subPage) { if (state.status && state.status.bound) loadTimetable(); else drawSchedule(); } });
+        else if (bound) loadTimetable(true); else switchTab('me');
+      };
+      p.appendChild(empty);
       return;
     }
+    if (state.ttError) p.appendChild(el('<div class="netbar warn">' + esc(state.ttError) + ' · 当前保留上次读取的课表，请确认是否有调课。</div>'));
+    drawCourseSummary(p);
+    var controls = el('<div class="schedule-controls"><div class="segbar"><button data-view="week" class="' + (state.scheduleView === 'week' ? 'on' : '') + '">周课表</button><button data-view="today" class="' + (state.scheduleView === 'today' ? 'on' : '') + '">今日日程</button></div><button class="mini-btn" id="weekends" aria-pressed="' + state.weekends + '">' + (state.weekends ? '隐藏周末' : '显示周末') + '</button></div>');
+    controls.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () { state.scheduleView = b.dataset.view; drawSchedule(); }; });
+    controls.querySelector('#weekends').onclick = function () { state.weekends = !state.weekends; drawSchedule(); };
+    controls.querySelector('#weekends').hidden = state.scheduleView === 'today';
+    p.appendChild(controls);
+    if (tt.practice && tt.practice.length) {
+      var practice = el('<button class="mini-btn" id="practiceCourses">实践课程 · ' + tt.practice.length + ' 门 ›</button>');
+      practice.onclick = drawPractice; p.appendChild(practice);
+    }
+    if (state.scheduleView === 'today') { drawDaily(p); return; }
 
     if (!(state.status && state.status.termConfirmed)) {
       var calibration = el('<div class="hintbox">学期尚未确认，当前仅供按周浏览，课程提醒已暂停。<button class="mini-btn">确认学期</button></div>');
@@ -348,23 +492,24 @@
 
     // 网格：显式 12 行，表头占第 1 行
     var cols = ['一', '二', '三', '四', '五', '六', '日'];
+    var dayCount = state.weekends ? 7 : 5;
     var twd = todayWeekday(), curW = actualWeek();
     var PD = PERIODS;
     // Use the confirmed campus calendar for every displayed week.
     var weekDates = [];
     if (TERM_START && state.status && state.status.termConfirmed) {
       var startAt = Date.parse(TERM_START + 'T00:00:00+08:00');
-      for (var di = 0; di < 7; di++) {
+      for (var di = 0; di < dayCount; di++) {
         var campusDate = new Date(startAt + ((w - 1) * 7 + di) * 86400000 + 8 * 3600000);
         weekDates.push((campusDate.getUTCMonth() + 1) + '/' + campusDate.getUTCDate());
       }
     }
 
-    var html = '<div class="grid">';
+    var html = '<div class="grid" style="grid-template-columns:26px repeat(' + dayCount + ',minmax(0,1fr))">';
 
     // 表头行：星期 + 日期（显示当前查看的那一周，非本周时日期偏移）
     html += '<div class="dhead"></div>';
-    for (var i = 0; i < 7; i++) {
+    for (var i = 0; i < dayCount; i++) {
       var isToday = (w === curW && (i + 1) === twd);
       var dateStr = weekDates[i] || '待校准';
       html += '<div class="dhead' + (isToday ? ' today' : '') + '" ' +
@@ -380,7 +525,7 @@
       var nowCls = (per === np && w === curW && twd === todayWeekday()) ? ' nowp' : '';
       html += '<div class="pcol' + nowCls + '" style="grid-column:1;grid-row:' + row + '">' +
               '<b>' + per + '</b><i>' + t.s + '</i><i>' + t.e + '</i></div>';
-      for (var d = 1; d <= 7; d++) {
+      for (var d = 1; d <= dayCount; d++) {
         var isT = (w === curW && d === twd);
         html += '<div class="cell' + (isT ? ' today' : '') + '" ' +
                 'style="grid-column:' + (d + 1) + ';grid-row:' + row + '"></div>';
@@ -396,7 +541,7 @@
     // 填课：教务课表 + 本地自定义课程 合并
     var allSlots = tt.slots.concat(loadCustom());
     allSlots.forEach(function (s) {
-      if (s.weekday < 1 || s.weekday > 7) return;
+      if (!UI.validSlot(s) || s.weekday > dayCount) return;
       if (s.weeks.indexOf(w) === -1) return;
 
       var start = Math.max(1, Math.min(s.start, 12));
@@ -407,6 +552,9 @@
       var isLive = (w === curW && s.weekday === twd &&
                     np >= s.start && np <= s.end);
       var blk = document.createElement('div');
+      blk.tabIndex = 0; blk.setAttribute('role', 'button');
+      blk.setAttribute('aria-label', s.courseName + '，第' + s.start + '到' + s.end + '节，' + (s.classroom || '地点待定'));
+      blk.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); blk.click(); } };
       blk.className = 'blk' + (isLive ? ' live' : '');
       blk.style.gridColumn = (s.weekday + 1);
       blk.style.gridRow = (start + 1) + ' / ' + (end + 2);   // +1 让过表头行，end+2 是开区间
@@ -544,7 +692,7 @@
   function showAddCourse(week, weekday, period) {
     var mask = el(
       '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
-        '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
+        '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
           '<h2 style="margin:0 0 4px;font-size:18px">添加课程</h2>' +
           '<p class="muted" style="margin:0 0 14px">星期' + weekday + ' · 第 ' + period + ' 节起</p>' +
           '<div class="field"><label>课程名称</label><input id="acName" placeholder="如：班会"></div>' +
@@ -559,7 +707,7 @@
           '<button class="btn ghost" id="acCancel" style="margin-top:10px">取消</button>' +
         '</div></div>'
     );
-    document.body.appendChild(mask);
+    showSheet(mask);
     mask.querySelector('#acCancel').onclick = function () { mask.remove(); };
     mask.onclick = function (e) { if (e.target === mask) mask.remove(); };
     mask.querySelector('#acSave').onclick = function () {
@@ -599,7 +747,7 @@
   function showEditCourse(s0) {
     var mask = el(
       '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
-        '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
+        '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
           '<h2 style="margin:0 0 4px;font-size:18px">编辑课程</h2>' +
           '<p class="muted" style="margin:0 0 14px">星期' + s0.weekday + ' · 第 ' + s0.start + ' 节起</p>' +
           '<div class="field"><label>课程名称</label><input id="ecName" value="' + esc(s0.courseName) + '"></div>' +
@@ -612,7 +760,7 @@
           '<button class="btn ghost" id="ecCancel" style="margin-top:10px">取消</button>' +
         '</div></div>'
     );
-    document.body.appendChild(mask);
+    showSheet(mask);
     mask.querySelector('#ecCancel').onclick = function () { mask.remove(); };
     mask.onclick = function (e) { if (e.target === mask) mask.remove(); };
     mask.querySelector('#ecSave').onclick = function () {
@@ -634,12 +782,12 @@
         return x.courseName === s0.courseName && x.weekday === s0.weekday && x.start === s0.start;
       });
       if (ci >= 0) {
-        cur[ci] = {
+        cur[ci] = Object.assign({}, cur[ci], {
           id: cur[ci].id, custom: true,
           courseName: name, teacher: s0.teacher || '', classroom: room,
           weekday: s0.weekday, start: start, end: end,
           weeks: weeks, rawZcd: rawW, parity: 'NONE', credit: '', courseType: '自定义'
-        };
+        });
         saveCustom(cur);
         mask.remove();
         toast('已保存');
@@ -665,7 +813,7 @@
   function showCourse(s) {
     var mask = el(
       '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:200;display:flex;align-items:flex-end">' +
-        '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:80vh;overflow:auto">' +
+        '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:80vh;overflow:auto">' +
           '<h2 style="margin:0 0 12px;font-size:18px">' + esc(s.courseName) + '</h2>' +
           '<div class="row"><div class="main"><div class="t1">教师</div></div><div class="sub">' + esc(s.teacher || '—') + '</div></div>' +
           '<div class="row"><div class="main"><div class="t1">教室</div></div><div class="sub">' + esc(s.classroom || '—') + '</div></div>' +
@@ -677,7 +825,7 @@
           '<button class="btn ghost" style="margin-top:16px" id="closeSheet">关闭</button>' +
         '</div></div>'
     );
-    document.body.appendChild(mask);
+    showSheet(mask);
     mask.querySelector('#closeSheet').onclick = function () { mask.remove(); };
     mask.onclick = function (e) { if (e.target === mask) mask.remove(); };
     var ebtn = mask.querySelector('#editCustom');
@@ -744,7 +892,7 @@
   function examRow(e, hot) {
     var d = new Date(e.date);
     var md = (d.getMonth() + 1) + '月' + d.getDate() + '日';
-    return el(
+    var row = el(
       '<div class="row">' +
         '<div style="width:56px;text-align:center;flex:none">' +
           '<div style="font-size:15px;font-weight:700;' + (hot ? 'color:var(--accent)' : 'color:var(--faint)') + '">' + md + '</div>' +
@@ -756,70 +904,50 @@
         '</div>' +
       '</div>'
     );
+    return detailRow(row, e.courseName, [['日期', e.date], ['时间', (e.startTime || '') + '–' + (e.endTime || '')], ['考场', e.classroom], ['座位', e.seat], ['考试', e.session]]);
   }
 
   // ---------------- 服务（校内网站 + 生活服务） ----------------
 
   function drawServices() {
+    subPage = null;
     var p = page(); p.innerHTML = '';
-    p.appendChild(el('<div class="head"><h1>服务</h1></div>'));
-
-    // 生活服务（趣智校园：小程序直达 + 下方可绑定账号查余额账单）
-    var life = el(
-      '<div class="card">' +
-        '<div class="row linkrow" id="goUjing">' +
-          '<div class="semoji">💧</div>' +
-          '<div class="main"><div class="t1">U净 · 饮水</div>' +
-            '<div class="t2">支付宝小程序 · 打开后点首页「扫一扫」接水</div></div>' +
-          '<div class="chev">›</div></div>' +
-        '<div class="row linkrow" id="goQz">' +
-          '<div class="semoji">🚿</div>' +
-          '<div class="main"><div class="t1">趣智校园 · 洗澡</div>' +
-            '<div class="t2">支付宝小程序 · 开阀/账单</div></div>' +
-          '<div class="chev">›</div></div>' +
-        '<div id="qzInline" style="margin-top:10px;padding-top:10px;border-top:.5px solid var(--rule)"><p class="sub">趣智余额读取中…</p></div>' +
-        '<div id="ujingInline" style="margin-top:10px;padding-top:10px;border-top:.5px solid var(--rule)"><p class="sub">U净读取中…</p></div>' +
-        '<div id="elecInline" style="margin-top:10px;padding-top:10px;border-top:.5px solid var(--rule)"><p class="sub">水电读取中…</p></div>' +
-      '</div>'
-    );
-    p.appendChild(life);
-    document.getElementById('goUjing').onclick = function () {
-      // 直接进小程序首页（扫一扫按钮就在首页显眼位置）
-      native('/openAlipayMini', {
-        appId: '2021002174638299',
-        page: 'pages/home/home',
-        fallback: 'https://www.wmslz.com/s/6x8yNo516Zw'
-      }).catch(function (e) { toast(e.message); });
+    pageHeader('生活服务', '照顾日常，校园生活更轻松', '<button class="icon-btn" id="maskAmounts" aria-label="' + (amountsHidden ? '显示' : '隐藏') + '金额" aria-pressed="' + amountsHidden + '">' + UI.icon('eye') + '</button>');
+    document.getElementById('maskAmounts').onclick = function () {
+      amountsHidden = !amountsHidden; localStorage.setItem('campus.hideAmounts', String(amountsHidden)); drawServices();
     };
-    document.getElementById('goQz').onclick = function () {
-      native('/openAlipayMini', {
-        appId: '2018090661238647',
-        page: 'pages/index/index',
-        fallback: 'https://ur.alipay.com/_VGY4M41BEGBk4R3OaMhDA'
-      }).catch(function (e) { toast(e.message); });
-    };
-
-    // 趣智余额（缓存+刷新，无解绑；解绑在账号管理）
-    renderQzBalance(document.getElementById('qzInline'));
-
-    // U净饮水统计（今日/本周/本月，缓存+刷新）
-    renderUjingWater(document.getElementById('ujingInline'));
-
-    // 易校园水电：内嵌在生活服务卡里（上面 life 卡的 #elecInline 容器）
-    renderElecInline(document.getElementById('elecInline'));
-
-    // 已安装应用栏：按用户要求移除
-
-    // 校内网站已移至「工作台」tab
+    if (amountsHidden) p.appendChild(el('<p class="muted">首页金额已隐藏，进入明细页可查看具体记录。</p>'));
+    p.appendChild(sectionTitle('我的校园账户'));
+    var accounts = el('<div class="card"><div id="qzInline" class="service-card"><p class="sub">趣智余额读取中…</p></div><div id="elecInline" class="service-card"><p class="sub">水电读取中…</p></div><div id="ujingInline" class="service-card"><p class="sub">U净读取中…</p></div></div>');
+    p.appendChild(accounts);
+    renderQzBalance(accounts.querySelector('#qzInline'));
+    renderElecInline(accounts.querySelector('#elecInline'));
+    renderUjingWater(accounts.querySelector('#ujingInline'));
+    p.appendChild(sectionTitle('快捷入口'));
+    var quick = el('<div class="card quick-grid"></div>');
+    [['water','饮水',function () { native('/openAlipayMini', { appId:'2021002174638299', page:'pages/home/home', fallback:'https://www.wmslz.com/s/6x8yNo516Zw' }).catch(function (e) { toast(e.message); }); }],
+      ['water','洗浴',function () { native('/openAlipayMini', { appId:'2018090661238647', page:'pages/index/index', fallback:'https://ur.alipay.com/_VGY4M41BEGBk4R3OaMhDA' }).catch(function (e) { toast(e.message); }); }],
+      ['bolt','水电',drawElec],['wallet','账单',drawQzPage]].forEach(function (entry) {
+        var b = el('<button><span class="ui-icon">' + UI.icon(entry[0]) + '</span>' + entry[1] + '</button>'); b.onclick = entry[2]; quick.appendChild(b);
+      });
+    p.appendChild(quick);
+    p.appendChild(sectionTitle('服务与账号'));
+    var settings = el('<div class="card"><div class="row linkrow" id="serviceAccounts"><span class="ui-icon">' + UI.icon('shield') + '</span><div class="main"><div class="t1">管理生活服务账号</div><div class="t2">趣智 · U净 · 易校园</div></div><span class="chev">›</span></div><div class="row linkrow" id="serviceWidgets"><span class="ui-icon">' + UI.icon('grid') + '</span><div class="main"><div class="t1">将常用信息放到桌面</div><div class="t2">选择卡片内容与隐私模式</div></div><span class="chev">›</span></div></div>');
+    settings.querySelector('#serviceAccounts').onclick = drawAccounts;
+    settings.querySelector('#serviceWidgets').onclick = drawWidgetGallery;
+    p.appendChild(settings);
   }
 
 
   // ---------------- 工作台 ----------------
 
   function drawWorkbench() {
+    subPage = null;
     var p = page(); p.innerHTML = '';
-    p.appendChild(el('<div class="head"><h1>工作台</h1></div>'));
+    pageHeader('校园工作台', '常用校园服务，一处直达');
 
+    var search = el('<label class="search-field">' + UI.icon('search') + '<input id="siteSearch" type="search" aria-label="搜索校园服务" placeholder="搜索校园服务"></label>');
+    p.appendChild(search);
     // 网络状态条（aTrust/校园网检测，从服务页移入）
     var netbar = el('<div class="netbar" id="netBar">正在检测网络…</div>');
     p.appendChild(netbar);
@@ -871,12 +999,20 @@
     };
     siteCard.appendChild(at);
 
+    var noMatches = el('<p class="sub" hidden>没有匹配的服务，请换个关键词。</p>');
+    p.appendChild(noMatches);
+    function filterSites() {
+      var count = 0;
+      siteCard.querySelectorAll('.linkrow').forEach(function (row) { row.hidden = !UI.matches(row.textContent, search.querySelector('input').value); if (!row.hidden) count++; });
+      noMatches.hidden = count > 0;
+    }
+    search.querySelector('input').oninput = filterSites;
     var extra = [];
     native('/sites').then(function (d) {
       (extra.concat(d.items || [])).forEach(function (s) {
         var row = el(
           '<div class="row linkrow">' +
-            '<div class="semoji">' + s.emoji + '</div>' +
+            '<div class="semoji">' + UI.icon('grid') + '</div>' +
             '<div class="main"><div class="t1">' + esc(s.name) + '</div>' +
               '<div class="t2">' + esc(s.desc) + '</div></div>' +
             '<div class="chev">›</div>' +
@@ -888,7 +1024,8 @@
         };
         siteCard.appendChild(row);
       });
-    });
+      filterSites();
+    }).catch(function (e) { siteCard.appendChild(el('<p class="sub">' + esc(e.message || '服务列表读取失败') + '</p>')); });
   }
 
   // ---------------- 趣智校园 ----------------
@@ -1110,14 +1247,7 @@
         '<h1 style="font-size:19px">趣智 · 用水明细</h1>' +
       '</div>'
     ));
-    document.getElementById('backBtn').onclick = function () { drawServices(); };
-    if (!window.__backQzOrig) {
-      window.__backQzOrig = window.__back;
-      window.__back = function () {
-        if (subPage === 'qz') { drawServices(); return true; }
-        return window.__backQzOrig();
-      };
-    }
+    document.getElementById('backBtn').onclick = function () { window.__back(); };
 
     // 月份选择条：上月 / 本月 / 自定义（input month）
     var now = new Date();
@@ -1149,22 +1279,26 @@
       try { return JSON.parse(localStorage.getItem(QZ_MONTH_KEY) || '{}'); }
       catch (e) { return {}; }
     }
+    var renderVersion = 0;
     function render(force) {
+      var version = ++renderVersion;
       var key = y + '-' + ('0' + m).slice(-2);
-      document.getElementById('qzMonth').textContent = y + ' 年 ' + m + ' 月';
-      var list = document.getElementById('qzList');
+      card.querySelector('#qzMonth').textContent = y + ' 年 ' + m + ' 月';
+      var list = card.querySelector('#qzList');
       var cache = monthCache();
       // 有缓存就用缓存（切月自动刷新=切到没缓存的月才联网）
       if (!force && cache[key]) {
         paint(cache[key]); return;
       }
       list.innerHTML = '<p class="sub">读取中…</p>';
-      document.getElementById('qzSum').textContent = '';
+      card.querySelector('#qzSum').textContent = '';
       api('/qzBills', { month: key, refresh: !!force }).then(function (d) {
+        if (!card.isConnected || version !== renderVersion) return;
         cache[key] = d;
         try { localStorage.setItem(QZ_MONTH_KEY, JSON.stringify(cache)); } catch (e) { }
         paint(d);
       }).catch(function (e) {
+        if (!card.isConnected || version !== renderVersion) return;
         list.innerHTML = '<p class="sub">' + esc(e.message || '读取失败') + '</p>';
       });
     }
@@ -1175,9 +1309,9 @@
       });
       var sum = 0;
       items.forEach(function (i) { sum += parseFloat(i.money) || 0; });
-      document.getElementById('qzSum').textContent =
+      card.querySelector('#qzSum').textContent =
         items.length + ' 笔 · 合计 ¥' + sum.toFixed(2);
-      var list = document.getElementById('qzList');
+      var list = card.querySelector('#qzList');
       list.innerHTML = '';
       if (!items.length) {
         list.appendChild(el('<p class="sub">这个月没有用水记录</p>'));
@@ -1191,14 +1325,14 @@
         ));
       });
     }
-    document.getElementById('qzPrev').onclick = function () {
+    card.querySelector('#qzPrev').onclick = function () {
       m--; if (m < 1) { m = 12; y--; } render(false);
     };
-    document.getElementById('qzNext').onclick = function () {
+    card.querySelector('#qzNext').onclick = function () {
       if (y === cur.y && m === cur.m) { toast('已经是最新的月份'); return; }
       m++; if (m > 12) { m = 1; y++; } render(false);
     };
-    document.getElementById('qzRef').onclick = function () {
+    card.querySelector('#qzRef').onclick = function () {
       render(true);   // 强制联网
       toast('正在刷新…');
     };
@@ -1207,18 +1341,20 @@
 
   /** 服务页趣智余额卡：缓存优先，刷新按钮联网，无解绑按钮 */
   function renderQzBalance(container) {
+    var settled = false;
     native('/qzCache').then(function (c) {
-      if (c && c.json) {
+      if (!settled && c && c.json) {
         try { paintQzBal(JSON.parse(c.json), false); } catch (e) { }
       }
     }).catch(function () { });
 
     api('/qzStatus').then(function (st) {
       if (!st.bound) {
+        settled = true;
         container.innerHTML = '';
         container.appendChild(el(
           '<div style="display:flex;align-items:center;gap:8px">' +
-            '<div class="semoji">🚿</div>' +
+            '<div class="ui-icon">' + UI.icon('wallet') + '</div>' +
             '<div class="main"><div class="t1">趣智校园余额</div>' +
               '<div class="t2">在「我的 → 账号管理」绑定后显示</div></div>' +
             '<div class="chev">›</div>' +
@@ -1231,27 +1367,29 @@
         paintQzBal(d, true);
         container.onclick = function () { drawQzPage(); };   // 点余额区进明细二级页
       }).catch(function (e) {
+        settled = true;
         container.innerHTML = '<p class="sub">' + esc(e.message || '查询失败') + '</p>';
         container.onclick = function () { drawQzPage(); };
       });
-    }).catch(function () { });
+    }).catch(function (e) { settled = true; container.innerHTML = '<p class="sub">' + esc(e.message || '读取失败，请重试') + '</p>'; });
 
     function paintQzBal(d, fresh) {
+      if (fresh) settled = true;
       container.innerHTML = '';
       var html =
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">' +
-          '<div class="semoji">🚿</div>' +
+          '<div class="ui-icon">' + UI.icon('wallet') + '</div>' +
           '<div style="flex:1"><div class="t1" style="font-size:14px;font-weight:600">趣智校园 · 钱包余额</div>' +
             '<div style="font-size:24px;font-weight:700;color:var(--accent);line-height:1.15">' +
-              esc(d.wallet) + ' <span class="muted" style="font-size:12px">元</span></div></div>' +
+              amount(d.wallet) + ' <span class="muted" style="font-size:12px">元</span></div></div>' +
           '<button class="mini-btn" id="qzRefresh">刷新</button>' +
         '</div>';
       // 三联：上次用水 | 本月用水
       var last = d.last || {};
       var tm = d.thisMonth || {};
       var bits = [];
-      if (last.time) bits.push('上次 ' + esc(String(last.time).slice(5, 16)) + ' · ¥' + esc(last.money));
-      if (tm.label) bits.push('本月(' + esc(tm.label) + ') ¥' + (tm.sum || 0).toFixed(2));
+      if (last.time) bits.push('上次 ' + esc(String(last.time).slice(5, 16)) + ' · ¥' + amount(last.money));
+      if (tm.label) bits.push('本月(' + esc(tm.label) + ') ¥' + amount(Number(tm.sum || 0).toFixed(2)));
       if (bits.length) {
         html += '<div style="display:flex;gap:14px;margin-top:2px">' +
           '<div class="sub" style="flex:1">' + bits.join('</div><div class="sub" style="flex:1">') + '</div></div>';
@@ -1283,7 +1421,7 @@
         container.innerHTML = '';
         container.appendChild(el(
           '<div style="display:flex;align-items:center;gap:8px">' +
-            '<div class="semoji">💧</div>' +
+            '<div class="ui-icon green">' + UI.icon('water') + '</div>' +
             '<div class="main"><div class="t1">U净 · 饮水统计</div>' +
               '<div class="t2">手机号登录后显示今日/本周/本月用水</div></div>' +
             '<button class="mini-btn" id="ujBind">登录</button>' +
@@ -1305,13 +1443,13 @@
             container.innerHTML = '<p class="sub">U净：' + esc(e.message || '查询失败') + '</p>';
           }
         });
-    }).catch(function () { });
+    }).catch(function (e) { container.innerHTML = '<p class="sub">' + esc(e.message || '读取失败，请重试') + '</p>'; });
 
     function paintStats(d) {
       container.innerHTML = '';
       var head =
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">' +
-          '<div class="semoji">💧</div>' +
+          '<div class="ui-icon green">' + UI.icon('water') + '</div>' +
           '<div style="flex:1"><div class="t1" style="font-size:14px;font-weight:600">U净 · 饮水统计</div></div>' +
           '<button class="mini-btn" id="ujRef">刷新</button>' +
         '</div>';
@@ -1320,6 +1458,7 @@
         bindRef();
         return;
       }
+      d.today = d.today || {}; d.week = d.week || {}; d.month = d.month || {};
       function cell(label, v) {
         return '<div style="flex:1;text-align:center">' +
           '<div class="muted" style="font-size:11px">' + label + '</div>' +
@@ -1327,11 +1466,11 @@
       }
       container.innerHTML = head +
         '<div style="display:flex;gap:6px;padding:2px 0">' +
-          cell('今日', d.today.liters + 'L') +
-          cell('本周', d.week.liters + 'L') +
-          cell('本月', d.month.liters + 'L') +
+          cell('今日', esc(d.today.liters == null ? '—' : d.today.liters) + 'L') +
+          cell('本周', esc(d.week.liters == null ? '—' : d.week.liters) + 'L') +
+          cell('本月', esc(d.month.liters == null ? '—' : d.month.liters) + 'L') +
         '</div>' +
-        '<p class="muted" style="margin-top:2px;font-size:12px">今日 ' + d.today.count + ' 杯 · 本月 ¥' + d.month.money + ' · 点此看明细 ›</p>';
+        '<p class="muted" style="margin-top:2px;font-size:12px">今日 ' + esc(d.today.count == null ? '—' : d.today.count) + ' 杯 · 本月 ¥' + amount(d.month.money) + ' · 点此看明细 ›</p>';
       container.onclick = function () { drawUjingPage(); };
       bindRef();
     }
@@ -1363,14 +1502,7 @@
         '<h1 style="font-size:19px">登录 U净</h1>' +
       '</div>'
     ));
-    document.getElementById('backBtn').onclick = function () { drawServices(); };
-    if (!window.__backUjingOrig) {
-      window.__backUjingOrig = window.__back;
-      window.__back = function () {
-        if (subPage === 'ujingLogin' || subPage === 'ujing') { drawServices(); return true; }
-        return window.__backUjingOrig();
-      };
-    }
+    document.getElementById('backBtn').onclick = function () { window.__back(); };
 
     var card = el(
       '<div class="card">' +
@@ -1439,14 +1571,7 @@
         '<h1 style="font-size:19px">U净 · 用水明细</h1>' +
       '</div>'
     ));
-    document.getElementById('backBtn').onclick = function () { drawServices(); };
-    if (!window.__backUjingOrig) {
-      window.__backUjingOrig = window.__back;
-      window.__back = function () {
-        if (subPage === 'ujing' || subPage === 'ujingLogin') { drawServices(); return true; }
-        return window.__backUjingOrig();
-      };
-    }
+    document.getElementById('backBtn').onclick = function () { window.__back(); };
 
     var now = new Date();
     var cur = { y: now.getFullYear(), m: now.getMonth() + 1 };
@@ -1475,9 +1600,11 @@
     }
     function key() { return y + '-' + ('0' + m).slice(-2); }
 
+    var renderVersion = 0;
     function render(force) {
-      document.getElementById('ujMonth').textContent = y + ' 年 ' + m + ' 月';
-      var list = document.getElementById('ujList');
+      var version = ++renderVersion;
+      card.querySelector('#ujMonth').textContent = y + ' 年 ' + m + ' 月';
+      var list = card.querySelector('#ujList');
       var cache = monthCache();
       // 🔴 缓存里的数据若不含当前查看月份的任何订单，视为需要联网补拉
       //    （原生 waterStats 现在返回 4 个月全量，items 本地按月过滤）
@@ -1493,11 +1620,13 @@
       if (lastData) { paint(lastData); }   // 有数据先画着
       list.innerHTML = '<p class="sub">读取中…</p>';
       api('/ujingWaterStats', { refresh: !!force }).then(function (d) {
+        if (!card.isConnected || version !== renderVersion) return;
         lastData = d;
         cache[key()] = d;
         try { localStorage.setItem(UJ_CACHE_KEY, JSON.stringify(cache)); } catch (e) { }
         paint(d);
       }).catch(function (e) {
+        if (!card.isConnected || version !== renderVersion) return;
         list.innerHTML = '<p class="sub">' + esc(e.message || '读取失败') + '</p>';
       });
     }
@@ -1509,9 +1638,9 @@
       });
       var liters = 0, money = 0;
       items.forEach(function (o) { liters += parseFloat(o.liters) || 0; money += parseFloat(o.money) || 0; });
-      document.getElementById('ujSum').textContent =
+      card.querySelector('#ujSum').textContent =
         items.length + ' 杯 · 合计 ' + liters.toFixed(2) + ' L · ¥' + money.toFixed(2);
-      var list = document.getElementById('ujList');
+      var list = card.querySelector('#ujList');
       list.innerHTML = '';
       if (!items.length) {
         list.appendChild(el('<p class="sub">这个月没有取水记录</p>'));
@@ -1529,14 +1658,14 @@
         ));
       });
     }
-    document.getElementById('ujPrev').onclick = function () {
+    card.querySelector('#ujPrev').onclick = function () {
       m--; if (m < 1) { m = 12; y--; } render(false);
     };
-    document.getElementById('ujNext').onclick = function () {
+    card.querySelector('#ujNext').onclick = function () {
       if (y === cur.y && m === cur.m) { toast('已经是最新的月份'); return; }
       m++; if (m > 12) { m = 1; y++; } render(false);
     };
-    document.getElementById('ujRef').onclick = function () {
+    card.querySelector('#ujRef').onclick = function () {
       render(true);
       toast('正在刷新…');
     };
@@ -1544,18 +1673,20 @@
   }
 
   /** 服务页内嵌水电卡：缓存优先，刷新按钮才联网 */  function renderElecInline(container) {
+    var settled = false;
     native('/yxyCache').then(function (c) {
-      if (c && c.json) {
+      if (!settled && c && c.json) {
         try { paintElec(JSON.parse(c.json), false); } catch (e) { }
       }
     }).catch(function () { });
 
     api('/yxyStatus').then(function (st) {
       if (!st.bound) {
+        settled = true;
         container.innerHTML = '';
         container.appendChild(el(
           '<div style="display:flex;align-items:center;gap:8px">' +
-            '<div class="semoji">⚡</div>' +
+            '<div class="ui-icon orange">' + UI.icon('bolt') + '</div>' +
             '<div class="main"><div class="t1">宿舍水电</div>' +
               '<div class="t2">需要易校园会话凭证，点进入录入</div></div>' +
             '<div class="chev">›</div>' +
@@ -1567,10 +1698,11 @@
       api('/yxyBalance', {}).then(function (d) {
         paintElec(d, true);
       }).catch(function (e) {
+        settled = true;
         container.innerHTML = '';
         container.appendChild(el(
           '<div style="display:flex;align-items:center;gap:8px">' +
-            '<div class="semoji">⚡</div>' +
+            '<div class="ui-icon orange">' + UI.icon('bolt') + '</div>' +
             '<div class="main"><div class="t1">宿舍水电</div>' +
               '<div class="t2">' + esc(e.message || '查询失败') + '</div></div>' +
             '<div class="chev">›</div>' +
@@ -1578,22 +1710,23 @@
         ));
         container.onclick = function () { drawElec(); };
       });
-    }).catch(function () { });
+    }).catch(function (e) { settled = true; container.innerHTML = '<p class="sub">' + esc(e.message || '读取失败，请重试') + '</p>'; });
 
     function paintElec(d, fresh) {
+      if (fresh) settled = true;
       container.innerHTML = '';
       var html =
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">' +
-          '<div class="semoji">⚡</div>' +
+          '<div class="ui-icon orange">' + UI.icon('bolt') + '</div>' +
           '<div style="flex:1"><div class="t1" style="font-size:14px;font-weight:600">宿舍水电' + (d.roomName ? ' · ' + esc(d.roomName) : '') + '</div>' +
             '<div style="font-size:26px;font-weight:700;color:var(--accent);line-height:1.15">' +
-              esc(d.total) + ' <span class="muted" style="font-size:12px">元</span></div></div>' +
+              amount(d.total) + ' <span class="muted" style="font-size:12px">元</span></div></div>' +
           '<button class="mini-btn" id="elecRefresh">刷新</button>' +
         '</div>';
       (d.items || []).forEach(function (i) {
         var unit = i.mdtype === '11202' ? '吨' : (i.mdtype === '10404' ? '度' : '');
         html += '<div class="row"><div class="main"><div class="t1">' + esc(i.name) + '</div></div>' +
-                '<div class="val" style="font-size:14px">' + esc(i.surplus) + unit + '</div></div>';
+                '<div class="val" style="font-size:14px">' + amount(i.surplus) + unit + '</div></div>';
       });
       container.innerHTML = html;
       container.onclick = function () { drawElec(); };
@@ -1623,14 +1756,7 @@
         '<h1 style="font-size:19px">寝室水电费</h1>' +
       '</div>'
     ));
-    document.getElementById('backBtn').onclick = function () { drawServices(); };
-    if (!window.__backElecOrig) {
-      window.__backElecOrig = window.__back;
-      window.__back = function () {
-        if (subPage === 'elec') { drawServices(); return true; }
-        return window.__backElecOrig();
-      };
-    }
+    document.getElementById('backBtn').onclick = function () { window.__back(); };
 
     var card = el('<div class="card"><div id="elecBody"><p class="sub">读取中…</p></div></div>');
     p.appendChild(card);
@@ -1776,7 +1902,7 @@
       function showResult(d) {
         result.innerHTML = '';
         var box = el(
-          '<div style="background:#eef4ff;border-radius:12px;padding:14px">' +
+          '<div style="background:var(--accent-soft);border-radius:12px;padding:14px">' +
             '<div style="display:flex;align-items:baseline;gap:8px">' +
               '<span style="font-size:26px;font-weight:700;color:var(--accent)">' + esc(d.total) + '</span>' +
               '<span class="muted">元 · 电费余额</span>' +
@@ -2124,13 +2250,15 @@
         return;
       }
       loadCxWorks(body);
-    }).catch(function () { });
+    }).catch(function (e) { body.appendChild(el('<p class="sub">' + esc(e.message || '学习通状态读取失败') + '</p>')); drawManualWorks(body, true); });
   }
 
   function loadCxWorks(body) {
     // 用户指定顺序：我的作业（手动，上）→ 学习通作业（同步，下）。
     // 实现：先画「我的作业」（它会 append 到 body 尾部），
     //       再把「学习通作业」区块 insertBefore 到我的作业之前。
+    var oldSection = body.querySelector('#cxSec');
+    if (oldSection) oldSection.remove();
     var cxSec = el('<div id="cxSec"></div>');
     drawManualWorks(body, false);          // 我的作业：先画 = 在上
     body.appendChild(cxSec);               // 学习通作业：后画 = 在下
@@ -2230,7 +2358,7 @@
       function workRow(w) {
         var dw = dueWord(w._due);
         var overdue = w._due && w._due < Date.now();
-        return el(
+        var row = el(
           '<div class="row">' +
             '<div class="main"><div class="t1">' + esc(w.title) + '</div>' +
               '<div class="t2">' + esc(w.course) +
@@ -2241,6 +2369,7 @@
              '<span class="badge dim">' + esc(w.status) + '</span>') +
           '</div>'
         );
+        return detailRow(row, w.title, [['课程', w.course], ['平台状态', w.status], ['时间说明', w.raw], ['操作说明', '请前往学习通平台提交作业，本页仅展示同步结果。']]);
       }
 
       if (todo.length) {
@@ -2264,7 +2393,7 @@
   /** 手动作业：自己加的内容+截止时间，显示倒计时 */
   function drawManualWorks(body, compact) {
     // 幂等：旧的同名区块先移除，杜绝重复
-    var old1 = document.getElementById('mwSection');
+    var old1 = body.querySelector('#mwSection');
     if (old1) old1.remove();
     var list = loadCustomWorks();
     var sec = el(
@@ -2288,8 +2417,9 @@
         return;
       }
       // 按截止时间排序，最近的在前
-      cur.sort(function (a, b) { return (a.due || 0) - (b.due || 0); });
-      cur.forEach(function (w, i) {
+      var sorted = cur.map(function (w, i) { return { work: w, index: i }; }).sort(function (a, b) { return (a.work.due || 0) - (b.work.due || 0); });
+      sorted.forEach(function (entry) {
+        var w = entry.work, i = entry.index;
         var dw = dueWord(w.due);
         var overdue = w.due && w.due < Date.now();
         var row = el(
@@ -2305,6 +2435,7 @@
         );
         row.querySelector('[data-i]').onclick = function () {
           var cur2 = loadCustomWorks();
+          if (!confirm('删除这项手动作业？')) return;
           cur2.splice(+this.dataset.i, 1);
           saveCustomWorks(cur2);
           render();
@@ -2316,7 +2447,7 @@
     sec.querySelector('#mwAdd').onclick = function () {
       var mask = el(
         '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
-          '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow-y:auto">' +
+          '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow-y:auto">' +
             '<h2 style="margin:0 0 14px;font-size:18px">添加作业</h2>' +
             '<div class="field"><label>作业内容</label><input id="mwTitle" placeholder="如：交读书报告"></div>' +
             '<div class="field"><label>备注（可选）</label><input id="mwNote" placeholder="补充说明"></div>' +
@@ -2325,7 +2456,7 @@
             '<button class="btn ghost" id="mwCancel" style="margin-top:10px">取消</button>' +
           '</div></div>'
       );
-      document.body.appendChild(mask);
+      showSheet(mask);
       mask.querySelector('#mwCancel').onclick = function () { mask.remove(); };
       mask.onclick = function (e) { if (e.target === mask) mask.remove(); };
       mask.querySelector('#mwSave').onclick = function () {
@@ -2338,7 +2469,7 @@
         cur.push({ title: title, note: mask.querySelector('#mwNote').value.trim(), due: due || 0 });
         saveCustomWorks(cur);
         mask.remove();
-        toast(due ? '已添加，' + new Date(due).toLocaleString('zh-CN', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) + ' 提醒'
+        toast(due ? '已添加，' + new Date(due).toLocaleString('zh-CN', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) + ' 截止'
                  : '已添加（不限时）');
         render();
       };
@@ -2398,14 +2529,16 @@
   // ---------------- 我的 ----------------
 
   function drawMe() {
+    subPage = null;
     var p = page(); p.innerHTML = '';
-    p.appendChild(el('<div class="head"><h1>我的</h1></div>'));
+    pageHeader('我的', '管理账号、课表与个人偏好', '<button class="icon-btn" id="appearance" aria-label="外观设置">' + UI.icon('palette') + '</button>');
+    document.getElementById('appearance').onclick = drawAppearance;
 
     if (!state.status || !state.status.bound) {
       var card = el(
         '<div class="card">' +
           '<h2>绑定教务系统</h2>' +
-          '<p class="sub" style="margin-bottom:16px">用统一身份认证的学号和密码。只存在本机，不上传。</p>' +
+          '<p class="sub" style="margin-bottom:16px">使用统一身份认证的学号和密码登录学校服务，凭据加密保存在本机。</p>' +
           '<div class="field"><label>学号</label><input id="inXh" type="text" inputmode="numeric" placeholder="2025xxxxxx" autocomplete="off"></div>' +
           '<div class="field"><label>密码</label><input id="inPwd" type="password" placeholder="统一身份认证密码" autocomplete="off"></div>' +
           '<button class="btn" id="btnBind">登录并同步</button>' +
@@ -2483,13 +2616,9 @@
     document.getElementById('goAddCourse').onclick = function () { drawCourseManager(); };
     document.getElementById('goTermSet').onclick = function () { drawTermSettings(); };
     document.getElementById('goMsgSettings').onclick = function () { drawMsgSettings(); };
-    document.getElementById('goPinWidget').onclick = function () {
-      // 一键钉桌面：系统弹"添加小组件"确认框（Android 8+ 官方 API）
-      native('/pinWidget').then(function () {
-        toast('请选择要添加的桌面卡片');
-      }).catch(function (e) { toast(e.message || '打开失败'); });
-    };
+    document.getElementById('goPinWidget').onclick = drawWidgetGallery;
     document.getElementById('goClearCache').onclick = function () {
+      if (!confirm('清理网页缓存？账号和课程不会被解绑。')) return;
       var t = document.getElementById('cacheSize2');
       if (t) t.textContent = '清理中…';
       native('/clearCache').then(function (d) {
@@ -2520,22 +2649,6 @@
       if (t) t.textContent = fmtBytes(d.bytes);
     }).catch(function () { });
 
-    // 一键同步
-    document.getElementById('btnSync').onclick = function () {
-      var b = document.getElementById('btnSync');
-      b.disabled = true; b.textContent = '正在同步（课表/成绩/考试）…';
-      api('/sync').then(function () {
-        toast('同步完成');
-        state.tt = null; state.grades = null; state.exams = null;
-        loadStatus().then(function () { drawMe(); });
-        // 立即刷新课表缓存并重画（用户常停在本页，回来时已是新数据）
-        loadTimetable();
-      }).catch(function (e) {
-        toast(e.message || '同步失败，请检查网络');
-        b.disabled = false; b.textContent = '一键同步教务数据';
-      });
-    };
-
     function fmtAt(ms) {
       if (!ms) return '从未';
       var d = new Date(ms);
@@ -2553,7 +2666,7 @@
       api('/sync').then(function () {
         toast('同步完成');
         state.tt = null; state.grades = null; state.exams = null;
-        loadStatus().then(function () { drawMe(); });
+        loadStatus().then(function () { if (state.tab === 'me' && !subPage) drawMe(); });
         // 立即刷新课表缓存并重画（用户常停在本页，回来时已是新数据）
         loadTimetable();
       }).catch(function (e) {
@@ -2610,7 +2723,7 @@
     var mask = el(
       '<div id="updDialog" style="position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:999;' +
         'display:flex;align-items:flex-end;justify-content:center">' +
-        '<div style="background:#fff;border-radius:18px 18px 0 0;padding:20px 20px 26px;width:100%;max-width:480px">' +
+        '<div style="background:var(--card);border-radius:18px 18px 0 0;padding:20px 20px 26px;width:100%;max-width:480px">' +
           '<div style="font-size:18px;font-weight:700;margin-bottom:4px">发现新版本 v' + esc(d.version) + '</div>' +
           '<div class="muted" style="margin-bottom:12px">更新内容：</div>' +
           '<div style="max-height:180px;overflow-y:auto">' +
@@ -2626,7 +2739,7 @@
         '</div>' +
       '</div>'
     );
-    document.body.appendChild(mask);
+    showSheet(mask);
     mask.querySelector('#updLater').onclick = function () {
       localStorage.setItem('updSkip', d.version);
       mask.remove();
@@ -2697,8 +2810,10 @@
         '<h1 style="font-size:19px">账号管理</h1>' +
       '</div>'
     ));
-    document.getElementById('backBtn').onclick = function () { drawMe(); };
+    document.getElementById('backBtn').onclick = function () { window.__back(); };
 
+    var accountRoot = p;
+    var accountHeader = p.querySelector('.head');
     // 教务账号 + 解绑（同一栏）
     p.appendChild(el(
       '<div class="card">' +
@@ -2708,13 +2823,19 @@
             '<div class="t2">' + esc(st.xh || '') + (st.className ? ' · ' + esc(st.className) : '') + '</div></div>' +
           '<button class="btn danger" id="btnUnbind" style="width:auto;padding:0 18px;height:36px;font-size:13px">解绑</button>' +
         '</div>' +
-        '<div class="hintbox" style="margin-top:10px">凭据加密存放在本机，不上传任何服务器。解开会清掉课表/成绩/考试缓存。</div>' +
+        '<div class="hintbox" style="margin-top:10px">凭据加密保存在本机，登录时仅发送至对应校园服务。解开会清掉课表/成绩/考试缓存。</div>' +
       '</div>'
     ));
+    if (!st.bound) {
+      var academic = p.querySelector('.card');
+      academic.innerHTML = '<h2>教务系统</h2><p class="sub">尚未绑定教务账号</p><button class="btn">去绑定</button>';
+      academic.querySelector('button').onclick = function () { switchTab('me'); };
+    }
     // 趣智校园绑定（余额/用水记录）—— 用户指定放账号管理
     var qzCard = el('<div class="card"><h2>趣智校园</h2><div id="accQz"><p class="sub">读取中…</p></div></div>');
     p.appendChild(qzCard);
     api('/qzStatus').then(function (st) {
+      if (!accountHeader.isConnected) return;
       var body = document.getElementById('accQz');
       if (!body) return;
       body.innerHTML = '';
@@ -2728,7 +2849,7 @@
         ));
         var un = el('<button class="btn danger">解除趣智绑定</button>');
         un.onclick = function () {
-          api('/qzUnbind').then(function () { toast('已解绑'); drawAccounts(); });
+          api('/qzUnbind').then(function () { toast('已解绑'); if (subPage === 'accounts') drawAccounts(); });
         };
         body.appendChild(un);
       } else {
@@ -2792,15 +2913,17 @@
         };
       }
     }).catch(function () { });
-    document.getElementById('btnUnbind').onclick = function () {
+    var unbindAcademic = document.getElementById('btnUnbind');
+    if (unbindAcademic) unbindAcademic.onclick = function () {
       if (!confirm('解除绑定会清掉本机保存的教务账密和课表缓存。\n手动添加的作业和自定义课程会保留。')) return;
       var btn = document.getElementById('btnUnbind');
       btn.disabled = true; btn.textContent = '正在解除…';
       api('/unbind').then(function () {
+        ++timetableRequest; ++statusRequest;
         state.tt = null; state.grades = null; state.exams = null; state.status = null;
         TERM_START = null; TERM_WEEKS = 19;
         toast('已解除绑定');
-        loadStatus().then(function () { drawMe(); });
+        loadStatus().then(function () { if (subPage === 'accounts') drawAccounts(); else if (state.tab === 'me' && !subPage) drawMe(); });
       }).catch(function (e) {
         toast(e.message || '解除失败');
         btn.disabled = false; btn.textContent = '解绑';
@@ -2811,6 +2934,7 @@
     var cxCard = el('<div class="card"><h2>学习通</h2><div id="accCx"><p class="sub">读取中…</p></div></div>');
     p.appendChild(cxCard);
     api('/cxStatus').then(function (st2) {
+      if (!accountHeader.isConnected) return;
       var body = document.getElementById('accCx');
       if (!body) return;
       body.innerHTML = '';
@@ -2824,7 +2948,7 @@
           '<button class="btn danger" id="accCxUnbind">解除学习通绑定</button>'
         ));
         body.querySelector('#accCxUnbind').onclick = function () {
-          api('/cxUnbind').then(function () { toast('已解绑'); drawAccounts(); });
+          api('/cxUnbind').then(function () { toast('已解绑'); if (subPage === 'accounts') drawAccounts(); });
         };
       } else {
         body.appendChild(el(
@@ -2856,6 +2980,7 @@
     var yxCard = el('<div class="card"><h2>易校园水电</h2><div id="accYxy"><p class="sub">读取中…</p></div></div>');
     p.appendChild(yxCard);
     api('/yxyStatus').then(function (sty) {
+      if (!accountHeader.isConnected) return;
       var ybody = document.getElementById('accYxy');
       if (!ybody) return;
       ybody.innerHTML = '';
@@ -2869,7 +2994,7 @@
           '<button class="btn danger" id="accYxyUnbind">解除易校园绑定</button>'
         ));
         ybody.querySelector('#accYxyUnbind').onclick = function () {
-          api('/yxyLogout').then(function () { toast('已解绑'); drawAccounts(); })
+          api('/yxyLogout').then(function () { toast('已解绑'); if (subPage === 'accounts') drawAccounts(); })
             .catch(function (e) { toast(e.message || '解绑失败'); });
         };
       } else {
@@ -2926,6 +3051,7 @@
     var ujCard = el('<div class="card"><h2>U净饮水</h2><div id="accUjing"><p class="sub">读取中…</p></div></div>');
     p.appendChild(ujCard);
     api('/ujingStatus').then(function (stu) {
+      if (!accountHeader.isConnected) return;
       var ubody = document.getElementById('accUjing');
       if (!ubody) return;
       ubody.innerHTML = '';
@@ -2940,7 +3066,7 @@
           '<button class="btn danger" id="accUjUnbind">解除U净绑定</button>'
         ));
         ubody.querySelector('#accUjUnbind').onclick = function () {
-          api('/ujingUnbind').then(function () { toast('已解绑'); drawAccounts(); });
+          api('/ujingUnbind').then(function () { toast('已解绑'); if (subPage === 'accounts') drawAccounts(); });
         };
       } else {
         ubody.appendChild(el(
@@ -2988,6 +3114,8 @@
 
   window.__reminderResume = function () {
     if (subPage === 'msgset') drawMsgSettings();
+    else if (subPage === 'accounts') loadStatus().then(function () { if (subPage === 'accounts') drawAccounts(); });
+    else if (!subPage && state.tab === 'services') drawServices();
   };
 
   /** 消息设置（二级页）：同步间隔 + 上课提醒 */
@@ -3002,14 +3130,7 @@
         '<h1 style="font-size:19px">消息设置</h1>' +
       '</div>'
     ));
-    document.getElementById('backBtn').onclick = function () { drawMe(); };
-    if (!window.__backMsgOrig) {
-      window.__backMsgOrig = window.__back;
-      window.__back = function () {
-        if (subPage === 'msgset') { drawMe(); return true; }
-        return window.__backMsgOrig();
-      };
-    }
+    document.getElementById('backBtn').onclick = function () { window.__back(); };
 
     var card = el('<div class="card"><p class="sub">读取中…</p></div>');
     p.appendChild(card);
@@ -3125,7 +3246,7 @@
     var days = ['周一','周二','周三','周四','周五','周六','周日'];
     var mask = el(
       '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
-        '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
+        '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
           '<h2 style="margin:0 0 4px;font-size:18px">编辑课程</h2>' +
           '<div class="field"><label>课程名称</label><input id="ecN" value="' + esc(c.courseName) + '"></div>' +
           '<div class="field"><label>星期几</label><select id="ecD">' +
@@ -3142,7 +3263,7 @@
           '<button class="btn ghost" id="ecCancel2" style="margin-top:10px">取消</button>' +
         '</div></div>'
     );
-    document.body.appendChild(mask);
+    showSheet(mask);
     mask.querySelector('#ecCancel2').onclick = function () { mask.remove(); };
     mask.onclick = function (e) { if (e.target === mask) mask.remove(); };
     mask.querySelector('#ecSave2').onclick = function () {
@@ -3189,7 +3310,7 @@
         '<h1 style="font-size:19px">自定义课程</h1>' +
       '</div>'
     ));
-    document.getElementById('backBtn').onclick = function () { drawMe(); };
+    document.getElementById('backBtn').onclick = function () { window.__back(); };
 
     var card = el('<div class="card"><h2>添加课程</h2>' +
       '<div class="field"><label>课程名称</label><input id="cmName" placeholder="如：班会"></div>' +
@@ -3259,8 +3380,8 @@
       var name = document.getElementById('cmName').value.trim();
       if (!name) { toast('课程名要填'); return; }
       var day = +document.getElementById('cmDay').value;
-      var start = Math.max(1, +document.getElementById('cmStart').value || 1);
-      var end = Math.max(start, +document.getElementById('cmEnd').value || start);
+      var start = Math.max(1, Math.min(12, +document.getElementById('cmStart').value || 1));
+      var end = Math.max(start, Math.min(12, +document.getElementById('cmEnd').value || start));
       var room = document.getElementById('cmRoom').value.trim();
       var rawW = document.getElementById('cmWeeks').value.trim() || '1-30周';
 
@@ -3307,7 +3428,7 @@
         '<h1 style="font-size:19px">学期设置</h1>' +
       '</div>'
     ));
-    document.getElementById('backBtn').onclick = function () { drawMe(); };
+    document.getElementById('backBtn').onclick = function () { window.__back(); };
     subPage = 'termset';
 
     var card = el(
@@ -3370,26 +3491,33 @@
   // ---------------- 数据加载 ----------------
 
   function loadStatus() {
+    var request = ++statusRequest;
     return api('/status').then(function (d) {
+      if (request !== statusRequest) return;
+      state.statusError = null;
       state.status = d;
       TERM_START = d.termStart || null;
       TERM_WEEKS = d.termWeeks || 19;
       return restoreCustom();
-    }).catch(function () { });
+    }).catch(function (e) { if (request === statusRequest) state.statusError = e.message || '无法读取账号状态'; });
   }
 
   function loadTimetable(force) {
-    if (state.tt && !force) { drawSchedule(); return; }
-    api('/timetable', { refresh: !!force }).then(function (d) {
-      // 缓存里可能带着以前"烤"进去的自定义槽位（custom:true），一律丢弃；
-      // 自定义课由 loadCustom() 实时提供，避免删除后仍显示的僵尸块
+    if (state.tt && !force) { if (state.tab === 'schedule' && !subPage) drawSchedule(); return; }
+    var request = ++timetableRequest;
+    state.ttLoading = true; state.ttError = null;
+    if (state.tab === 'schedule' && !subPage) drawSchedule();
+    return api('/timetable', { refresh: !!force }).then(function (d) {
+      if (request !== timetableRequest) return;
       d.slots = (d.slots || []).filter(function (x) { return !x.custom; });
-      state.tt = d;
-      loadStatus().then(function () { if (state.tab === 'schedule') drawSchedule(); });
-      if (state.tab === 'schedule') drawSchedule();
+      state.tt = d; state.ttLoading = false;
+      loadStatus().then(function () { if (request === timetableRequest && state.tab === 'schedule' && !subPage) drawSchedule(); });
+      if (state.tab === 'schedule' && !subPage) drawSchedule();
     }).catch(function (e) {
-      toast(e.message || '课表加载失败');
-      if (e.kind === 'auth') { state.tt = null; if (state.tab === 'schedule') drawSchedule(); }
+      if (request !== timetableRequest) return;
+      state.ttLoading = false; state.ttError = e.message || '课表加载失败';
+      if (e.kind === 'auth') { state.tt = null; if (state.status) state.status.bound = false; }
+      if (state.tab === 'schedule' && !subPage) drawSchedule();
     });
   }
 
@@ -3427,6 +3555,7 @@
     state.tab = tab;
     document.querySelectorAll('#tabbar button').forEach(function (b) {
       b.classList.toggle('on', b.dataset.tab === tab);
+      b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false');
     });
     if (tab === 'schedule') drawSchedule();
     else if (tab === 'study') drawStudy();
@@ -3446,6 +3575,11 @@
   var pendingTabNavigation = null;
 
   // 启动
+  applyTheme(themeMode);
+  window.__appearanceResume = function () { native('/appearance').then(function (d) { applyTheme(d.mode, d.systemDark); }).catch(function () {}); };
+  window.__appearanceResume();
+  var colorQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  if (colorQuery.addEventListener) colorQuery.addEventListener('change', function () { if (themeMode === 'system') applyTheme(themeMode); });
   loadStatus().then(function () {
     switchTab('schedule');
     cardNavigationReady = true;
@@ -3513,23 +3647,11 @@
    * 在一级页时返回 false，原生再决定是否退 App。
    */
   window.__back = function () {
-    if (subPage === 'accounts' || subPage === 'termset' || subPage === 'courses' || subPage === 'qz' || subPage === 'msgset' || subPage === 'ujing') {
-      drawMe();
-      return true;
-    }
+    var sheets = document.querySelectorAll('.sheet-mask');
+    if (sheets.length) { sheets[sheets.length - 1].remove(); return true; }
+    if (subPage) { switchTab(state.tab); return true; }
+    if (window.Back && typeof Back.exitApp === 'function') { Back.exitApp(); return true; }
     return false;
   };
-  // 水电二级页返回（drawElec 内部已包装 __backElecOrig 链）
-
-  // 一级页双击退出：让原生 Back.exitApp 处理
-  if (!window.__back) { /* placeholder */ }
-  window.__backOriginal = window.__back;
-  window.__back = function () {
-    var r = window.__backOriginal();
-    if (!r && window.Back && typeof Back.exitApp === 'function') {
-      Back.exitApp();
-      return true;
-    }
-    return r;
-  };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); window.__back(); } });
 })();

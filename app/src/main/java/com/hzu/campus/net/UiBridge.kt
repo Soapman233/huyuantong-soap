@@ -35,6 +35,17 @@ class UiBridge(private val ctx: Context, private val web: WebView) {
         scope.launch {
             try {
                 when (path) {
+                    "/appearance" -> {
+                        val requested = body.takeIf { it.isNotBlank() }?.let {
+                            Json.parseToJsonElement(it).jsonObject["mode"]?.jsonPrimitive?.contentOrNull
+                        }
+                        if (requested != null) com.hzu.campus.ui.AppAppearance.save(ctx, requested)
+                        (ctx as? android.app.Activity)?.let { com.hzu.campus.ui.AppAppearance.apply(it) }
+                        ok(cb, buildJsonObject {
+                            put("mode", com.hzu.campus.ui.AppAppearance.mode(ctx))
+                            put("systemDark", com.hzu.campus.ui.AppAppearance.systemDark(ctx))
+                        }.toString())
+                    }
                     "/notificationSettings" -> {
                         if (android.os.Build.VERSION.SDK_INT >= 33 &&
                             ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&

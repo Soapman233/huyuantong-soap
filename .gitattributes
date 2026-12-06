@@ -2,3 +2,5 @@
 /gradlew.bat text eol=crlf
 # Preserve the README's existing CRLF without flagging it as trailing whitespace.
 /README.md whitespace=cr-at-eol
+# Existing Android sources are committed with CRLF; preserve them without a bulk rewrite.
+/app/src/** whitespace=cr-at-eol
