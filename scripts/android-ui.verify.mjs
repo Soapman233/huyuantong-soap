@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 const out = resolve('build/android-ui-integration'); await mkdir(out,{recursive:true});
 const chrome = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : 'google-chrome');
 const port = 9341;
-const child = spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check',`--remote-debugging-port=${port}`,`--user-data-dir=${out}/browser-profile`,'about:blank'],{windowsHide:true,stdio:'ignore'});
+const child = spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check',`--remote-debugging-port=${port}`,`--user-data-dir=${out}/browser-profile`,'about:blank'],{windowsHide:true,stdio:['ignore','ignore','pipe']});
+let chromeLog='';
+child.stderr.on('data', chunk=>{chromeLog=(chromeLog+chunk.toString()).slice(-16000);});
 const pause = ms => new Promise(r=>setTimeout(r,ms));
 let launchError; child.on('error', e=>{launchError=e;});
 let ws, send, evaluate;
@@ -15,8 +17,17 @@ const errors=[], failures=[], checks=[];
 let layoutChecks=0;
 try {
   let targets;
-  for(let i=0;i<80;i++) { if(launchError) throw launchError; try { targets=await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if(targets.some(t=>t.type==='page'))break; } catch {} await pause(100); }
-  assert.ok(targets,'Dedicated Chrome failed to start');
+  const launchDeadline=Date.now()+30000;
+  while(Date.now()<launchDeadline) {
+    if(launchError) throw launchError;
+    if(child.exitCode!==null || child.signalCode!==null) throw Error(`Dedicated Chrome exited (${child.exitCode ?? child.signalCode}): ${chromeLog}`);
+    try {
+      targets=await (await fetch(`http://127.0.0.1:${port}/json`,{signal:AbortSignal.timeout(1000)})).json();
+      if(targets.some(t=>t.type==='page')) break;
+    } catch {}
+    await pause(100);
+  }
+  assert.ok(targets?.some(t=>t.type==='page'),`Dedicated Chrome failed to start within 30 seconds: ${chromeLog}`);
   ws = new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);
   await new Promise(r=>ws.addEventListener('open',r,{once:true}));
   let seq=0; const pending = new Map();
@@ -184,6 +195,7 @@ try {
   assert.deepEqual(errors,[],'Uncaught browser errors'); assert.deepEqual(failures,[],'Layout overflow');
 } catch(e) { failures.push({error:String(e),stack:e.stack}); console.error(e); if(evaluate)console.error('PAGE',await evaluate(`document.querySelector('#page')?.textContent`).catch(()=>'')); process.exitCode=1; }
 finally {
+  await writeFile(resolve(out,'chrome.log'),chromeLog);
   const report={checks,layoutChecks,errors,failures}; await writeFile(resolve(out,'verification.json'),JSON.stringify(report,null,2)); console.log(JSON.stringify(report,null,2));
   if(send)await send('Browser.close').catch(()=>{}); ws?.close(); child.kill();
 }
