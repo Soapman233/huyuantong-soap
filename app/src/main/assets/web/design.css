@@ -49,6 +49,7 @@ button:focus-visible,[role="button"]:focus-visible,input:focus-visible,select:fo
 .ui-icon.orange { color:var(--warn); background:var(--warn-bg); }
 .btn { height:auto; min-height:48px; border-radius:14px; box-shadow:none; font-size:1rem; font-weight:500; padding:12px 16px; line-height:1.5; }
 .btn.danger,.mini-btn.danger { color:var(--danger); background:var(--danger-soft); }
+:root[data-theme="dark"] .btn:not(.ghost):not(.danger) { color:#08121f; }
 .mini-btn { min-height:44px; padding:8px 12px; font-size:var(--note); font-weight:500; line-height:1.4; flex-shrink:0; }
 .field { margin-bottom:18px; }
 .field label { font-size:var(--note); line-height:1.6; margin-bottom:8px; }
