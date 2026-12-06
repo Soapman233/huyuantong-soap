@@ -216,7 +216,7 @@ class ZfClient {
         val fields = parseInputs(casPage)
         val action = Regex("""<form[^>]*action=["']([^"']+)""", RegexOption.IGNORE_CASE)
             .find(casPage)?.groupValues?.get(1)?.replace("&amp;", "&")
-            ?: throw ZfException(ZfException.Kind.PARSE, "CAS 页没有表单（学校改版了？）")
+            ?: throw ZfException(ZfException.Kind.NETWORK, LoginResponseHints.missingCasForm(casPage))
 
         val postUrl = if (action.startsWith("/")) CAS + action else action
 

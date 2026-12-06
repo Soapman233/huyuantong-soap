@@ -56,9 +56,9 @@
 环境：Windows、JDK 17.0.21、SDK Platform 34 / Build Tools 34.0.0、Gradle 8.7。
 
 - `node --test scripts/reminder-ui.test.cjs scripts/ui-model.test.cjs`：12 项通过。
-- `node scripts/android-ui.verify.mjs`：19 组交互、57 次布局检查通过；360/390/430 px、浅色/深色、150% 根字号，未捕获 JS 异常，无外部网络调用。实际执行正式 assets，测试 Bridge 仅在 `scripts/`。
-- `gradlew.bat --offline --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest`（限定下列八类）：57 项通过；Lint 0 Error / 87 Warning。未关闭检查或修改基线屏蔽问题。
-- 测试类：WeekParserTest、RealDataTest、QzClientTest、ReminderPolicyTest、TimetableDataTest、ReminderPlanTest、SyncPolicyTest、InfoCardDataTest，包名前缀均为 `com.hzu.campus`；不运行 ZfIntegrationTest。
+- `node scripts/android-ui.verify.mjs`：20 组交互、57 次布局检查通过；360/390/430 px、浅色/深色、150% 根字号，未捕获 JS 异常，无外部网络调用。实际执行正式 assets，测试 Bridge 仅在 `scripts/`。
+- `gradlew.bat --offline --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest`（限定下列九类）：65 项通过；Lint 0 Error / 87 Warning。未关闭检查或修改基线屏蔽问题。
+- 测试类：WeekParserTest、RealDataTest、QzClientTest、ReminderPolicyTest、TimetableDataTest、ReminderPlanTest、SyncPolicyTest、InfoCardDataTest、LoginResponseHintsTest，包名前缀均为 `com.hzu.campus`；不运行 ZfIntegrationTest。
 - `git diff --check`：通过。Android 源文件原已提交为 CRLF，使用范围限定的 whitespace 属性保留原格式，避免整仓换行重写。
 
 APK：`app/build/outputs/apk/debug/app-debug.apk`。
@@ -77,7 +77,8 @@ node scripts/android-ui.verify.mjs
   --tests 'com.hzu.campus.WeekParserTest' --tests 'com.hzu.campus.RealDataTest' `
   --tests 'com.hzu.campus.QzClientTest' --tests 'com.hzu.campus.ReminderPolicyTest' `
   --tests 'com.hzu.campus.TimetableDataTest' --tests 'com.hzu.campus.ReminderPlanTest' `
-  --tests 'com.hzu.campus.SyncPolicyTest' --tests 'com.hzu.campus.InfoCardDataTest'
+  --tests 'com.hzu.campus.SyncPolicyTest' --tests 'com.hzu.campus.InfoCardDataTest' `
+  --tests 'com.hzu.campus.LoginResponseHintsTest'
 ```
 
 首次依赖准备需联网，`--offline` 仅适用于已下载依赖的环境。JDK/SDK 设置见根 README。
@@ -87,3 +88,13 @@ node scripts/android-ui.verify.mjs
 `adb devices` 当前没有设备，SDK 没有模拟器系统镜像。本次未执行 APK 安装启动、真实校园账号登录/验证码、第三方 App 跳转、启动器添加与旋转恢复、系统返回手势、软键盘遮挡、TalkBack 和系统最大字号验证。浏览器测试不能替代这些验证。
 
 交付定位为可安装的功能验收分支，尚不作为已完成真机验收的正式发布版本。CI 状态以对应提交的 GitHub Actions 实际运行结果为准。
+
+## 上游登录提示改进移植
+
+参考上游 v1.6.9 / v1.7.0 的 [ZfClient](https://github.com/qingfeng72307/huyuantong/blob/main/app/src/main/java/com/hzu/campus/net/ZfClient.kt)、[UjingClient](https://github.com/qingfeng72307/huyuantong/blob/main/app/src/main/java/com/hzu/campus/net/UjingClient.kt) 和两处 U净短信提示，按改动点移植，未整文件覆盖或合并其他版本功能。
+
+- U净 405 / 阿里云挑战页特征返回明确风控提示；401 保持登录失效语义。普通 HTML 可能是网关错误，不仅因出现 doctype 就断言 WAF；其他非 JSON 内容也不再展示原始响应或乱码。
+- 教务登录页缺少表单时按 aTrust、404、空页、其他异常给出网络与隧道指引，不再误导为学校改版。
+- 两个 U净发码入口都提示“已请求发送，短信通常几秒内到达；没收到等 1 分钟再试”，保留冷却和失败反馈。登录页说明服务器地址、学校认证及开启隧道。
+- 等待时间为重试建议，不保证届时恢复或短信必达；不自动重发、不绕过风控。
+- 新增 8 项确定性响应测试及一组双入口页面回归，已进入 Windows / Linux CI。没有使用真实账号、实际发码或主动触发 WAF。

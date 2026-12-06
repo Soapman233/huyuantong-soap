@@ -292,12 +292,7 @@ class UjingClient {
         }
         return resp.use { r ->
             val text = r.body?.string().orEmpty()
-            try {
-                Json.parseToJsonElement(text).jsonObject
-            } catch (e: Exception) {
-                if (r.code == 401) throw UjingException(UjingException.Kind.AUTH, "登录已过期，请重新登录")
-                throw UjingException(UjingException.Kind.PARSE, "返回内容无法解析: ${text.take(80)}", e)
-            }
+            LoginResponseHints.ujingJson(r.code, text)
         }
     }
 

@@ -151,6 +151,19 @@ try {
     assert.equal(await evaluate(`document.querySelector('#btnBind').disabled`),false); assert.ok(await evaluate(`document.querySelector('#toast').textContent.includes('失败')`));
     await evaluate(`delete fixture.fail['/bind']`);
   });
+  await check('both Ujing SMS entry points explain delayed delivery and retain failure feedback',async()=>{
+    await tab('services'); await click('#serviceAccounts'); await input('#aujPhone','13800000000'); await click('#aujSend');
+    assert.ok(await evaluate(`document.querySelector('#toast').textContent.includes('已请求发送') && document.querySelector('#toast').textContent.includes('1 分钟')`));
+    assert.ok(await evaluate(`document.querySelector('#aujSend').disabled`));
+    await evaluate('window.__back()'); await click('#ujBind'); await input('#ujPhone','13800000000'); await click('#ujSms');
+    assert.ok(await evaluate(`document.querySelector('#toast').textContent.includes('1 分钟')`));
+    const sent=await evaluate(`fixture.calls.filter(c=>c.route==='/ujingSendSms').length`);
+    await click('#ujSms'); assert.equal(await evaluate(`fixture.calls.filter(c=>c.route==='/ujingSendSms').length`),sent);
+    await evaluate(`window.__back();fixture.fail['/ujingSendSms']='network'`); await click('#ujBind'); await input('#ujPhone','13800000000'); await click('#ujSms');
+    assert.ok(await evaluate(`document.querySelector('#toast').textContent.includes('失败')`));
+    assert.equal(await evaluate(`document.querySelector('#ujSms').textContent`),'获取验证码');
+    await evaluate(`delete fixture.fail['/ujingSendSms'];window.__back()`);
+  });
   await check('empty timetable stays empty, with no demo course or invented amount',async()=>{
     assert.deepEqual(await evaluate('fixture.unexpected'),[]); assert.deepEqual(await evaluate('fixture.network'),[]);
     const setup=await send('Page.addScriptToEvaluateOnNewDocument',{source:`fixture.data['/timetable']={slots:[],practice:[]};`});

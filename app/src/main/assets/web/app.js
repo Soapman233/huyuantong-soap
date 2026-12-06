@@ -1528,7 +1528,7 @@
       var btn = this;
       btn.textContent = '发送中…';
       api('/ujingSendSms', { phone: phone }).then(function () {
-        toast('验证码已发送');
+        toast('已请求发送，短信通常几秒内到达；没收到等 1 分钟再试');
         var n = 60;
         var timer = setInterval(function () {
           n--;
@@ -2544,7 +2544,7 @@
           '<button class="btn" id="btnBind">登录并同步</button>' +
           '<div class="hintbox" style="margin-top:10px">' +
             '账密就是统一身份认证的学号密码。' +
-            '登录失败常见原因：手机不在校园网且没开 aTrust。' +
+            '校外请先打开 aTrust（at.zjhzu.edu.cn），完成湖州学院认证并开启隧道；或连接校园网 Wi-Fi。' +
           '</div>' +
         '</div>'
       );
@@ -3082,7 +3082,7 @@
           var btn = this;
           btn.disabled = true;
           api('/ujingSendSms', { phone: ph }).then(function () {
-            toast('验证码已发送');
+            toast('已请求发送，短信通常几秒内到达；没收到等 1 分钟再试');
             var n = 60;
             var timer = setInterval(function () {
               btn.textContent = n + 's';

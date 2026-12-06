@@ -9,7 +9,7 @@
   const data = {
     '/status':status,'/customCourses':[], '/autoSync':{synced:false},'/updCheck':{upToDate:true},
     '/timetable':{slots:[course,{...course,courseName:'大学英语',weekday:6,start:11,end:12}],practice:[{...course,courseName:'实习实践',start:0,end:0,weekday:0}]},
-    '/qzStatus':{bound:true},'/ujingStatus':{bound:true},'/yxyStatus':{bound:true},'/cxStatus':{bound:true},
+    '/qzStatus':{bound:true},'/ujingStatus':{bound:true},'/yxyStatus':{bound:true},'/cxStatus':{bound:true},'/ujingSendSms':{},
     '/qzBills':{wallet:'86.50',last:{time:'2026-09-07 06:30',money:'1.20'},thisMonth:{label:'9月',sum:3.2},items:[{date:'2026-09-07 06:30',desc:'用水',money:'1.20'}]},
     '/ujingWaterStats':{today:{liters:'2.0',count:3,money:'0.60'},week:{liters:'7.0'},month:{liters:'8.0',money:'2.40'},items:[{time:'2026-09-07 06:30',date:'2026-09-07',money:'0.60',liters:'2.0'}]},
     '/yxyBalance':{total:'42.60',roomName:'测试楼 503',items:[{name:'电费',surplus:'42.60',mdtype:'10404'}]},
