@@ -117,3 +117,4 @@ select,textarea { color:var(--text); background:var(--field); max-width:100%; }
 @media(min-width:700px) { #page { padding-left:32px; padding-right:32px; } }
 @media(max-width:359px) { #page { padding-left:14px; padding-right:14px; } .card { padding:14px; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
+.course-summary { margin: 0 0 6px; color: var(--text); font-size: var(--body); font-weight: 600; }

@@ -65,6 +65,37 @@ try {
     await click('[data-s="grades"]'); assert.ok(await has('3.56')); assert.ok(await has('正方教务'));
     await click('[data-s="exams"]'); assert.ok(await has('高等数学')); assert.ok(await has('正方教务'));
   });
+  await check('summary uses today while browsing other weeks and responds to time and manual courses',async()=>{
+    await tab('schedule');
+    const text = () => evaluate("document.querySelector('#courseSummary')?.textContent");
+    assert.match(await text(), /下一节.*08:15.*高等数学.*A203/);
+    await click('#nextW'); assert.match(await text(), /高等数学/);
+    await evaluate("fixture.setTime('2026-09-07T09:05:00+08:00');document.dispatchEvent(new Event('visibilitychange'))");
+    assert.match(await text(), /上课中.*09:40/);
+    await evaluate("fixture.setTime('2026-09-08T07:30:00+08:00');document.dispatchEvent(new Event('visibilitychange'))");
+    assert.equal(await text(), '今天没有课程');
+    await evaluate("localStorage.setItem('custom_courses_v1', JSON.stringify([{courseName:'手动课',weekday:2,start:3,end:3,weeks:[1],classroom:'B101'}]));document.dispatchEvent(new Event('visibilitychange'))");
+    assert.match(await text(), /下一节.*10:00.*手动课.*B101/);
+    await evaluate("fixture.setTime('2026-09-08T18:00:00+08:00');document.dispatchEvent(new Event('visibilitychange'))");
+    assert.equal(await text(), '今日课程已结束');
+    await evaluate("fixture.data['/status'].termConfirmed=false"); await click('#btnRefresh');
+    await wait("!document.querySelector('#courseSummary')"); assert.ok(await has('学期尚未确认'));
+    await evaluate("fixture.setTime('2026-09-07T07:30:00+08:00');fixture.data['/status'].termConfirmed=true;localStorage.removeItem('custom_courses_v1')");
+    await click('#btnRefresh');
+  });
+  await check('partial and failed homework never look complete; retry replaces stale rows once',async()=>{
+    await tab('study'); await click('[data-s="cx"]');
+    await evaluate("fixture.data['/cxWorks']={courseCount:12,readCourses:10,items:[{course:'英语',title:'听力练习',status:'未交',stale:true}]}");
+    await click('#cxRefresh'); assert.ok(await has('10/12')); assert.ok(await has('上次结果'));
+    await evaluate("fixture.fail['/cxWorks']='network'"); await click('#cxRefresh');
+    assert.ok(await has('听力练习')); assert.ok(await has('同步失败'));
+    await evaluate("delete fixture.fail['/cxWorks'];fixture.data['/cxWorks']={courseCount:12,readCourses:0,items:[]}");
+    await click('#cxRefresh'); assert.ok(await has('作业未同步')); assert.ok(!await has('没有待办'));
+    await evaluate("fixture.data['/cxWorks'].readCourses=12"); await click('#cxRefresh');
+    assert.ok(await has('没有待办')); assert.ok(!await has('上次结果'));
+    assert.equal(await evaluate("document.querySelectorAll('#cxSec').length"),1);
+    assert.equal(await evaluate("fixture.calls.filter(c=>c.route==='/cxWorks').at(-1).args.refresh"),true);
+  });
   const card = n => '.service-card:nth-child('+n+')';
   const displayed = () => evaluate("document.querySelector('#page').innerText");
   await check('balances, meter units and water orders retain their own source',async()=>{

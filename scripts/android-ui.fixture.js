@@ -1,6 +1,6 @@
 /* Synthetic bridge ONLY for browser verification. Never included in app assets. */
 (function () {
-  const clock = Date.parse('2026-09-07T07:30:00+08:00');
+  let clock = Date.parse('2026-09-07T07:30:00+08:00');
   const RealDate = Date;
   window.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } };
   localStorage.clear(); localStorage.setItem('updLastCheck','2026-09-06');
@@ -19,13 +19,13 @@
     '/appearance':{mode:'system',systemDark:false}, '/cacheInfo':{bytes:1024},'/clearCache':{freed:1024},
     '/grades':{gpa:'3.56',items:[{year:'2026',term:'1',courseName:'高等数学',credit:'4',gpa:'3.8',score:'88'}]},
     '/exams':{items:[{courseName:'高等数学',date:'2026-12-30',startTime:'09:00',endTime:'11:00',classroom:'A203',seat:'12',session:'2026-2027-1期末考试'}]},
-    '/cxWorks':{items:[{title:'阅读报告',course:'大学英语',status:'未交',raw:'截止时间：2026-09-09 18:00'}]},
+    '/cxWorks':{readCourses:1,courseCount:1,items:[{title:'阅读报告',course:'大学英语',status:'未交',raw:'截止时间：2026-09-09 18:00'}]},
     '/msgSettings':{syncIntervalMin:60,reminderLeadMin:10,reminderEnabled:true,notificationAllowed:true,channelEnabled:true,exactAllowed:true,termConfirmed:true,timetableAt:clock,syncAttemptAt:clock,syncError:null},
     '/testReminder':{sent:true},'/retryTimetableSync':{},'/updateWidgetData':{},'/sync':{},'/saveSettings':status,
     '/pinWidget':{opened:true},'/openAlipayMini':{opened:true},'/openSite':{opened:true},'/openAtrust':{opened:'app'},'/notificationSettings':{},'/exactAlarmSettings':{},
     '/yxyAreas':{items:[]},'/yxyClearRoom':{},'/bind':status, '/unbind':{}, '/qzUnbind':{}, '/cxUnbind':{}, '/yxyLogout':{}, '/ujingUnbind':{}
   };
-  window.fixture = {data,calls:[],delays:{},fail:{},pending:[],hold:{},exits:0,confirm:true,unexpected:[],network:[]};
+  window.fixture = {setTime(value){clock = RealDate.parse(value);},data,calls:[],delays:{},fail:{},pending:[],hold:{},exits:0,confirm:true,unexpected:[],network:[]};
   window.confirm = () => fixture.confirm;
   window.alert = () => {};
   window.fetch = (...args) => { fixture.network.push(String(args[0])); return Promise.reject(new Error('External fetch prohibited in UI fixture')); };

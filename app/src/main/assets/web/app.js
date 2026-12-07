@@ -300,6 +300,28 @@
     return 0;
   }
 
+  function updateCourseSummary(node) {
+    var week = actualWeek();
+    if (!node || !state.tt || !state.status || !state.status.termConfirmed) return;
+    if (week < 1 || week > TERM_WEEKS) {
+      node.textContent = '当前不在教学周';
+      return;
+    }
+    var summary = window.CampusUI.daily((state.tt.slots || []).concat(loadCustom()), week, Date.now(), PERIODS, true);
+    if (!summary.course) {
+      node.textContent = summary.kind === 'finished' ? '今日课程已结束' : '今天没有课程';
+      return;
+    }
+    var c = summary.course;
+    var ongoing = summary.kind === 'ongoing';
+    node.textContent = [
+      ongoing ? '上课中' : '下一节',
+      ongoing ? PERIODS[c.end - 1].e + ' 下课' : PERIODS[c.start - 1].s,
+      c.courseName, c.classroom || '教室待定',
+      summary.concurrent > 1 ? '同时段共 ' + summary.concurrent + ' 门' : ''
+    ].filter(Boolean).join(' · ');
+  }
+
   function drawSchedule() {
     var p = page();
     var w = state.week == null ? currentWeek() : state.week;
@@ -333,6 +355,11 @@
       var calibration = el('<div class="hintbox">学期尚未确认，当前仅供按周浏览，课程提醒已暂停。<button class="mini-btn">确认学期</button></div>');
       calibration.querySelector('button').onclick = drawTermSettings;
       p.appendChild(calibration);
+    }
+    if (state.status && state.status.termConfirmed) {
+      var summary = el('<p class="course-summary" id="courseSummary"></p>');
+      updateCourseSummary(summary);
+      p.appendChild(summary);
     }
     p.appendChild(el('<p class="source-note">正方教务' + (loadCustom().length ? ' + 手动课程' : '') + ' ' + esc(sourceTime(tt.cachedAt)) + '</p>'));
     // 周切换
@@ -1930,39 +1957,49 @@
         return;
       }
       loadCxWorks(body);
-    }).catch(function () { });
+    }).catch(function (e) {
+      if (!body.isConnected) return;
+      body.innerHTML = '<p class="sub">' + esc(e.message || '账号状态读取失败') + '</p><button class="mini-btn">重试</button>';
+      body.querySelector('button').onclick = drawStudy;
+      drawManualWorks(body, true);
+    });
   }
 
   function loadCxWorks(body) {
-    // 用户指定顺序：我的作业（手动，上）→ 学习通作业（同步，下）。
-    // 实现：先画「我的作业」（它会 append 到 body 尾部），
-    //       再把「学习通作业」区块 insertBefore 到我的作业之前。
     var cxSec = el('<div id="cxSec"></div>');
-    drawManualWorks(body, false);          // 我的作业：先画 = 在上
-    body.appendChild(cxSec);               // 学习通作业：后画 = 在下
+    drawManualWorks(body, false);
+    body.appendChild(cxSec);
+    var last = null;
 
-    // 缓存优先：同步一次有记忆，只有手动"刷新"才联网
-    api('/cxWorks', {}).then(function (d) {
+    function load(force) {
+      var button = cxSec.querySelector('#cxRefresh');
+      if (button) { button.disabled = true; button.textContent = '同步中…'; }
+      else cxSec.textContent = '正在读取学习通作业…';
+      api('/cxWorks', { refresh: force }).then(function (d) {
+        last = d;
+        render(d, '');
+      }).catch(function (e) {
+        if (e.kind === 'auth') last = null;
+        render(last, e.message || '读取失败');
+      });
+    }
+    function render(d, error) {
       cxSec.innerHTML = '';
-      var items = d.items || [];
+      var items = d ? d.items : [];
+      var complete = d && Number.isInteger(d.readCourses) && d.readCourses === d.courseCount;
+      var message = '';
+      if (error) message = '同步失败 · ' + error + (last ? '（上次结果）' : '');
+      else if (!complete) {
+        message = (d.readCourses ? '部分课程未同步' : '作业未同步') +
+          '（已读取 ' + d.readCourses + '/' + d.courseCount + ' 门）';
+        if (d.reason) message += ' · ' + d.reason;
+      }
       cxSec.appendChild(el(
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">' +
           '<div style="flex:1;font-weight:700;font-size:14px;color:var(--sub)">学习通作业</div>' +
-          '<span class="badge dim">' + items.length + ' 项</span>' +
-          '<button class="mini-btn" id="cxRefresh">刷新</button>' +
-        '</div>'
-      ));
-      cxSec.querySelector('#cxRefresh').onclick = function () {
-        cxSec.innerHTML = '<p class="sub">正在同步…</p>';
-        api('/cxWorks', { refresh: true }).then(function (d2) {
-          state.cxWorks = d2;
-          loadCxWorks(body);
-        }).catch(function (e) { toast(e.message); loadCxWorks(body); });
-      };
-      if (!items.length) {
-        cxSec.appendChild(el('<p class="sub">没有待办的作业。</p>'));
-      }
-
+          '<button class="mini-btn" id="cxRefresh">' + (message ? '重试' : '刷新') + '</button></div>'));
+      cxSec.querySelector('#cxRefresh').onclick = function () { load(true); };
+      if (message) cxSec.appendChild(el('<p class="sub" role="status">' + esc(message) + '</p>'));
       // 航院通同款状态分档：否定词先判（「未完成」含「完成」）
       function bucketOf(st) {
         st = String(st || '').trim();
@@ -2020,6 +2057,7 @@
         w._due = parseDue(w.raw || w.status);
         if (w._bucket === 'todo') todo.push(w);
         else if (w.status === '待批阅') reviewing.push(w);
+        else if (w._bucket === 'other') todo.push(w);
         // done / other：不显示（用户要求"已经完成的作业就不再显示"）
       });
       // 排序：都有截止时间的按时间升序；没有的排最后
@@ -2039,12 +2077,12 @@
         return el(
           '<div class="row">' +
             '<div class="main"><div class="t1">' + esc(w.title) + '</div>' +
-              '<div class="t2">' + esc(w.course) +
+              '<div class="t2">' + esc(w.course) + (w.stale ? ' · 上次结果' : '') +
                 (w.raw ? ' · ' + esc(String(w.raw).replace(/\s+/g, ' ').slice(0, 30)) : '') + '</div></div>' +
             (dw ? '<div class="' + (overdue ? 'muted' : 'val') + '" style="font-size:12px;font-weight:' +
               (overdue ? '400' : '600') + ';color:' + (overdue ? 'var(--faint)' : 'var(--accent)') + '">' +
               esc(dw) + '</div>' :
-             '<span class="badge dim">' + esc(w.status) + '</span>') +
+             '<span class="badge dim">' + esc(w.status || '状态待确认') + '</span>') +
           '</div>'
         );
       }
@@ -2059,12 +2097,11 @@
           cxSec.appendChild(r);
         });
       }
-      if (!todo.length && !reviewing.length) {
+      if (complete && !error && !todo.length && !reviewing.length) {
         cxSec.appendChild(el('<p class="sub">没有待办的作业。</p>'));
       }
-    }).catch(function (e) {
-      cxSec.innerHTML = '<p class="sub">' + esc(e.message) + '</p>';
-    });
+    }
+    load(false);
   }
 
   /** 手动作业：自己加的内容+截止时间，显示倒计时 */
@@ -3254,6 +3291,11 @@
   var pendingTabNavigation = null;
 
   // 启动
+  function tickSummary() {
+    if (!document.hidden) updateCourseSummary(document.getElementById('courseSummary'));
+  }
+  setInterval(tickSummary, 30000);
+  document.addEventListener('visibilitychange', tickSummary);
   loadStatus().then(function () {
     switchTab('schedule');
     cardNavigationReady = true;
