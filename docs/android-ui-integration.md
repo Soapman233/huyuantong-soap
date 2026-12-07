@@ -1,5 +1,7 @@
 # Android 新界面接入
 
+> 以下是历史提交 `7ff3d25` 的接入和验收记录。合并上游 v1.7.0 后，冲突页面、原生入口及 CI 采用上游版本。现行页面、数据口径和浏览器验证以[数据来源与页面说明](android-data-sources.md)为准。旧版的手动外观切换和 20 组页面测试不代表当前版本。
+
 分支：`codex/android-ui-business-integration`。基线：`f015b66`。
 参考：`design/android-v1/`。正式入口：`app/src/main/assets/web/index.html`。
 

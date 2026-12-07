@@ -2,3 +2,4 @@
 /gradlew.bat text eol=crlf
 # Preserve the README's existing CRLF without flagging it as trailing whitespace.
 /README.md whitespace=cr-at-eol
+/app/build.gradle.kts whitespace=cr-at-eol

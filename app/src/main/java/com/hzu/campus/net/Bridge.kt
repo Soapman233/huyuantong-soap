@@ -911,6 +911,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         return buildJsonObject {
             put("roomName", bal.roomName)
             put("total", bal.totalSurplus)
+            put("cachedAt", System.currentTimeMillis())
             put("items", JsonArray(bal.items.map { i ->
                 buildJsonObject {
                     put("name", i.name)
@@ -1003,6 +1004,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         return buildJsonObject {
             put("roomName", bal.roomName)
             put("total", bal.totalSurplus)
+            put("cachedAt", System.currentTimeMillis())
             put("items", JsonArray(bal.items.map { i ->
                 buildJsonObject {
                     put("name", i.name)
@@ -1152,6 +1154,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
 
         return buildJsonObject {
             put("wallet", w.money)
+            put("cachedAt", System.currentTimeMillis())
             put("campusCard", card)   // 可能为 null（未签约免密）
             put("phone", CredStore.qzPhone ?: "")   // 供界面显示「尾号 xxxx」
             put("thisMonth", buildJsonObject {

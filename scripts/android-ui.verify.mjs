@@ -50,145 +50,51 @@ try {
   await send('Runtime.enable'); await send('Page.enable');
   await send('Page.addScriptToEvaluateOnNewDocument',{source:await readFile('scripts/android-ui.fixture.js','utf8')});
   await send('Page.navigate',{url:pathToFileURL(resolve('app/src/main/assets/web/index.html')).href});
-  await wait(`!!document.querySelector('#courseHero')`);
-  for(const width of [360,390,430]) {
+  await wait("!!document.querySelector('.wkbar')");
+  for (const width of [360,390,430]) {
     await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:true});
-    for(const name of ['schedule','study','workbench','services','me']) { await tab(name); await layout(name+'-'+width); if(width===390)await screenshot(name); }
-    await tab('me');
-    for(const [selector,name] of [['#goAccounts','accounts'],['#goAddCourse','courses'],['#goTermSet','term'],['#goMsgSettings','reminders'],['#goPinWidget','widgets'],['#appearance','appearance']]) {
-      await click(selector); await layout(name+'-'+width); if(width===390)await screenshot(name); await evaluate('window.__back()'); await pause(80);
-    }
-    await tab('services');
-    for(const [selector,name] of [['#qzInline','bills'],['#ujingInline','water'],['#elecInline','utilities']]) {
-      await click(selector); await layout(name+'-'+width); if(width===390)await screenshot(name); await evaluate('window.__back()'); await pause(80);
+    for (const name of ['schedule','study','workbench','services','me']) {
+      await tab(name); await layout(name+'-'+width);
+      if (width===390) await screenshot(name);
     }
   }
-  await check('real timetable, weekend switch, 12 periods and escaped data',async()=>{
-    await tab('schedule'); assert.equal(await evaluate(`document.querySelectorAll('.pcol').length`),12);
-    assert.equal(await evaluate(`document.querySelectorAll('.blk').length`),2);
-    assert.equal(await evaluate(`document.querySelector('#courseHero h2').textContent`),'高等数学 <测试>');
-    await click('#weekends'); assert.equal(await evaluate(`document.querySelectorAll('.blk').length`),1);
-    await click('#weekends'); assert.equal(await evaluate(`document.querySelectorAll('.blk').length`),2);
-    await click('[data-view="today"]'); assert.equal(await evaluate(`document.querySelectorAll('.daily-list .row').length`),1); await layout('daily');
-    await click('[data-view="week"]');
+  await check('school data, source and local homework are distinct', async()=>{
+    await tab('schedule'); assert.ok(await has('高等数学')); assert.ok(await has('正方教务'));
+    await click('#nextW'); await click('#prevW'); await tab('study');
+    assert.ok(await has('手动作业')); assert.ok(await has('阅读报告'));
+    await click('[data-s="grades"]'); assert.ok(await has('3.56')); assert.ok(await has('正方教务'));
+    await click('[data-s="exams"]'); assert.ok(await has('高等数学')); assert.ok(await has('正方教务'));
   });
-  await check('system back closes a sheet before exiting; secondary back clears its state',async()=>{
-    await click('#courseHero'); assert.ok(await evaluate(`!!document.querySelector('[role="dialog"]')`));
-    await evaluate('window.__back()'); assert.equal(await evaluate(`document.querySelectorAll('.sheet-mask').length`),0); assert.equal(await evaluate('fixture.exits'),0);
-    await click('#scheduleAdd'); await evaluate('window.__back()'); assert.ok(await has('课表'));
-    await evaluate('window.__back()'); assert.equal(await evaluate('fixture.exits'),1);
+  const card = n => '.service-card:nth-child('+n+')';
+  const displayed = () => evaluate("document.querySelector('#page').innerText");
+  await check('balances, meter units and water orders retain their own source',async()=>{
+    await tab('services');
+    const text=await displayed();
+    for (const expected of ['趣智','86.50 元','测试楼 503','42.60 元','42.60 度','U净','2.0 L','3 笔订单','估算']) assert.ok(text.includes(expected),expected);
+    await click(card(1)+' footer button'); assert.ok(await has('用水明细')); await click('#backBtn');
+    await click(card(3)+' footer button'); assert.ok(await has('用水明细')); await click('#backBtn');
+    await click(card(2)+' footer button'); assert.ok(await has('测试楼 503')); await click('#backBtn');
   });
-  await check('practice courses come from timetable data and never get fabricated periods',async()=>{
-    await click('#practiceCourses'); assert.ok(await has('实习实践')); await layout('practice'); await click('.row');
-    assert.ok(await evaluate(`document.querySelector('[role="dialog"]').textContent.includes('实习实践')`));
-    await evaluate('window.__back();window.__back()');
+  await check('amount privacy persists when navigating and refreshing',async()=>{
+    await click('#privacy'); await tab('schedule'); await tab('services');
+    await click(card(1)+' .refresh'); const text=await displayed();
+    assert.ok(!text.includes('86.50')); assert.ok(!text.includes('测试楼 503'));
+    await click('#privacy'); assert.ok((await displayed()).includes('86.50'));
   });
-  await check('custom course save persists through the native bridge and retains notes',async()=>{
-    await click('#scheduleAdd'); await input('#cmName','自定义测试'); await input('#cmNote','保留这条备注'); await click('#cmAdd');
-    assert.ok(await evaluate(`fixture.data['/customCourses'].some(s=>s.courseName==='自定义测试' && s.note==='保留这条备注')`));
-    await evaluate('window.__back()'); await click('.blk[aria-label^="自定义测试"]'); await input('#ecName','修改后的课程'); await click('#ecSave');
-    assert.ok(await evaluate(`fixture.data['/customCourses'].some(s=>s.courseName==='修改后的课程' && s.note==='保留这条备注')`));
+  await check('network failure preserves last reading and auth failure clears it',async()=>{
+    await evaluate("fixture.fail['/qzBills']='network'"); await click(card(1)+' .refresh');
+    assert.ok((await displayed()).includes('上次结果')); assert.ok(await has('86.50'));
+    await evaluate("fixture.fail['/qzBills']='auth'"); await click(card(1)+' footer button');
+    assert.ok(!(await displayed()).includes('86.50')); assert.ok(await has('重新登录'));
+    await evaluate("delete fixture.fail['/qzBills']");
   });
-  await check('delayed timetable refresh cannot replace an editing form',async()=>{
-    await tab('schedule'); await evaluate(`fixture.hold['/timetable']=true`); await click('#btnRefresh'); await click('#scheduleAdd');
-    await input('#cmName','未保存编辑'); await evaluate(`fixture.pending.splice(0).forEach(p=>p.deliver());fixture.hold['/timetable']=false`); await pause(100);
-    assert.equal(await evaluate(`document.querySelector('#cmName').value`),'未保存编辑'); await evaluate('window.__back()');
-  });
-  await check('latest timetable result wins when responses arrive out of order',async()=>{
-    await evaluate(`fixture.hold['/timetable']=true`); await click('#btnRefresh'); await click('#btnRefresh');
-    await evaluate(`const old=fixture.pending.shift(),fresh=fixture.pending.shift();fresh.response.data.slots[0].courseName='新课表';fresh.deliver();old.response.data.slots[0].courseName='旧课表';old.deliver();fixture.hold['/timetable']=false`); await pause(100);
-    assert.ok(await has('新课表')); assert.ok(!await has('旧课表'));
-  });
-  await check('timetable failure retains cached courses and explains failure',async()=>{
-    await evaluate(`fixture.fail['/timetable']='network'`); await click('#btnRefresh'); assert.ok(await has('上次读取')); assert.ok(await has('新课表')); await evaluate(`delete fixture.fail['/timetable']`);
-  });
-  await check('site search preserves opening the actual native destination',async()=>{
-    await tab('workbench'); await input('#siteSearch','图书馆'); assert.equal(await evaluate(`document.querySelectorAll('.linkrow:not([hidden])').length`),1);
-    await click('.linkrow:not([hidden])'); assert.equal(await evaluate(`fixture.calls.filter(c=>c.route==='/openSite').at(-1).args.url`),'https://example.test/library');
-    await input('#siteSearch','没有这个服务'); assert.ok(await has('没有匹配')); await input('#siteSearch','');
-  });
-  await check('amount privacy survives asynchronous refresh and page navigation',async()=>{
-    await tab('services'); await click('#maskAmounts'); await wait(`document.querySelector('#qzRefresh')!==null`);
-    assert.ok(!await has('86.50')); assert.ok(!await has('42.60')); assert.ok(!await has('2.40'));
-    await click('#qzRefresh'); assert.ok(!await has('86.50')); await tab('me'); await tab('services'); assert.ok(!await has('86.50'));
-    await click('#maskAmounts'); assert.ok(await has('86.50'));
-  });
-  await check('late cache cannot replace fresh service data',async()=>{
-    await evaluate(`fixture.hold['/qzCache']=true;fixture.hold['/yxyCache']=true`); await tab('services'); assert.ok(await has('86.50'));
-    await evaluate(`fixture.pending.splice(0).forEach(p=>p.deliver());fixture.hold={}`); await pause(60); assert.ok(await has('86.50')); assert.ok(!await has('19.99'));
-  });
-  await check('homework refresh is idempotent and sorted deletion removes the intended item',async()=>{
-    await tab('study'); await click('#cxRefresh'); await click('#cxRefresh'); assert.equal(await evaluate(`document.querySelectorAll('#cxSec').length`),1);
-    await click('#mwAdd'); await input('#mwTitle','晚截止'); await input('#mwDue','2026-09-12 12:00'); await click('#mwSave');
-    await click('#mwAdd'); await input('#mwTitle','早截止'); await input('#mwDue','2026-09-08 12:00'); await click('#mwSave');
-    assert.equal(await evaluate(`document.querySelector('#mwList .t1').textContent`),'早截止'); await click('#mwList [data-i]');
-    assert.equal(await evaluate(`document.querySelector('#mwList .t1').textContent`),'晚截止');
-  });
-  await check('grades and exams use live bridge results, not sample values',async()=>{
-    await click('[data-s="grades"]'); assert.ok(await has('3.56')); await layout('grades'); await screenshot('grades');
-    await click('.secbody .row'); assert.ok(await evaluate(`document.querySelector('[role="dialog"]').textContent.includes('88')`)); await evaluate('window.__back()');
-    await click('[data-s="exams"]'); assert.ok(await has('高等数学')); await layout('exams');
-    await click('.secbody .row'); assert.ok(await evaluate(`document.querySelector('[role="dialog"]').textContent.includes('A203')`)); await evaluate('window.__back()');
-  });
-  await check('month requests cannot repaint a later month or another page',async()=>{
-    await tab('services'); await click('#qzInline'); await evaluate(`fixture.hold['/qzBills']=true`); await click('#qzRef'); await click('#qzPrev');
-    await evaluate(`fixture.pending.at(-1).deliver();fixture.pending[0].deliver();fixture.pending=[];fixture.hold={}`); await pause(80);
-    assert.ok(await evaluate(`document.querySelector('#qzMonth').textContent.includes('8 月')`)); assert.ok(await has('这个月没有'));
-    await evaluate(`fixture.hold['/qzBills']=true`); await click('#qzRef'); await evaluate('window.__back()');
-    await evaluate(`fixture.pending.splice(0).forEach(p=>p.deliver());fixture.hold={}`); await pause(100); assert.ok(await has('生活服务'));
-  });
-  await check('theme persists through native preference and settings controls reach native',async()=>{
-    await tab('me'); await click('#appearance'); await click('#themeOptions button:nth-child(3)'); assert.equal(await evaluate(`document.documentElement.dataset.theme`),'dark'); await layout('dark'); await screenshot('dark');
-    await evaluate('window.__back()'); await click('#goMsgSettings'); await click('#remOpts [data-v="15"]'); assert.equal(await evaluate(`fixture.data['/msgSettings'].reminderLeadMin`),15);
-    await click('[data-action="permission"]'); assert.ok(await evaluate(`fixture.calls.some(c=>c.route==='/notificationSettings')`));
-    await evaluate('window.__back()'); await click('#goPinWidget'); await click('#pinCard'); assert.ok(await evaluate(`fixture.calls.some(c=>c.route==='/pinWidget')`));
-  });
-  await check('large text still scrolls and form controls remain inside the viewport',async()=>{
-    await evaluate(`document.documentElement.style.fontSize='24px'`);
-    for(const name of ['schedule','study','workbench','services','me']) { await tab(name); await layout('large-'+name); }
-    await click('#goTermSet'); await layout('large-form'); await screenshot('large-text');
-    await evaluate(`document.documentElement.style.fontSize='16px'`);
-  });
-  await check('unbound accounts retain independent life-service entry points',async()=>{
-    await evaluate(`for(const p of ['/qzStatus','/yxyStatus','/ujingStatus','/cxStatus'])fixture.data[p].bound=false`);
-    await tab('services'); await click('#serviceAccounts'); await click('#btnUnbind'); assert.ok(await has('尚未绑定'));
-    await layout('unbound-accounts');
-  });
-  await check('unbound login validates locally and reports a real bridge error without success',async()=>{
-    await tab('me'); await layout('login'); await screenshot('login');
-    const before=await evaluate(`fixture.calls.filter(c=>c.route==='/bind').length`);
-    await click('#btnBind'); assert.equal(await evaluate(`fixture.calls.filter(c=>c.route==='/bind').length`),before);
-    await input('#inXh','TEST-ONLY'); await input('#inPwd','synthetic-test-value'); await evaluate(`fixture.fail['/bind']='auth'`); await click('#btnBind');
-    assert.equal(await evaluate(`document.querySelector('#btnBind').disabled`),false); assert.ok(await evaluate(`document.querySelector('#toast').textContent.includes('失败')`));
-    await evaluate(`delete fixture.fail['/bind']`);
-  });
-  await check('both Ujing SMS entry points explain delayed delivery and retain failure feedback',async()=>{
-    await tab('services'); await click('#serviceAccounts'); await input('#aujPhone','13800000000'); await click('#aujSend');
-    assert.ok(await evaluate(`document.querySelector('#toast').textContent.includes('已请求发送') && document.querySelector('#toast').textContent.includes('1 分钟')`));
-    assert.ok(await evaluate(`document.querySelector('#aujSend').disabled`));
-    await evaluate('window.__back()'); await click('#ujBind'); await input('#ujPhone','13800000000'); await click('#ujSms');
-    assert.ok(await evaluate(`document.querySelector('#toast').textContent.includes('1 分钟')`));
-    const sent=await evaluate(`fixture.calls.filter(c=>c.route==='/ujingSendSms').length`);
-    await click('#ujSms'); assert.equal(await evaluate(`fixture.calls.filter(c=>c.route==='/ujingSendSms').length`),sent);
-    await evaluate(`window.__back();fixture.fail['/ujingSendSms']='network'`); await click('#ujBind'); await input('#ujPhone','13800000000'); await click('#ujSms');
-    assert.ok(await evaluate(`document.querySelector('#toast').textContent.includes('失败')`));
-    assert.equal(await evaluate(`document.querySelector('#ujSms').textContent`),'获取验证码');
-    await evaluate(`delete fixture.fail['/ujingSendSms'];window.__back()`);
-  });
-  await check('empty timetable stays empty, with no demo course or invented amount',async()=>{
-    assert.deepEqual(await evaluate('fixture.unexpected'),[]); assert.deepEqual(await evaluate('fixture.network'),[]);
-    const setup=await send('Page.addScriptToEvaluateOnNewDocument',{source:`fixture.data['/timetable']={slots:[],practice:[]};`});
-    await send('Page.reload'); await wait(`!!document.querySelector('#courseHero')`);
-    assert.equal(await evaluate(`document.querySelectorAll('.blk').length`),0); assert.ok(await has('今天没有课程')); await layout('empty-timetable');
-    await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:setup.identifier});
-  });
-  await check('startup status failure is distinct from unbound and can retry',async()=>{
-    assert.deepEqual(await evaluate('fixture.unexpected'),[]); assert.deepEqual(await evaluate('fixture.network'),[]);
-    const setup=await send('Page.addScriptToEvaluateOnNewDocument',{source:`fixture.fail['/status']='network';`});
-    await send('Page.reload'); await wait(`document.querySelector('#page')?.textContent.includes('账号状态读取失败')`);
-    assert.ok(!await has('绑定教务账号')); await layout('startup-error');
-    await evaluate(`delete fixture.fail['/status']`); await click('.empty button'); await wait(`!!document.querySelector('#courseHero')`);
-    await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:setup.identifier});
+  await check('unbound, no room, zero and missing data stay distinct',async()=>{
+    await evaluate("fixture.data['/qzBills'].wallet=0;fixture.data['/ujingStatus'].bound=false;fixture.data['/yxyBalance']={needRoom:true}");
+    await tab('services'); assert.ok(await has('0 元')); assert.ok(await has('待选寝室')); assert.ok(await has('未绑定'));
+    await evaluate("delete fixture.data['/qzBills'].wallet"); await click(card(1)+' .refresh');
+    assert.equal(await evaluate("document.querySelector('.service-value').textContent"),'—');
+    await click(card(3)+' footer button'); await input('#ujPhone','13800000000'); await click('#ujSms');
+    assert.ok(await evaluate("fixture.calls.some(c=>c.route==='/ujingSendSms')")); assert.ok(await evaluate("document.querySelector('#ujSms').disabled"));
   });
   assert.deepEqual(await evaluate('fixture.unexpected'),[],'Unknown native routes in test fixture');
   assert.deepEqual(await evaluate('fixture.network'),[],'Unexpected external network request');
