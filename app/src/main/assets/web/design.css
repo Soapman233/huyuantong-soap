@@ -5,6 +5,8 @@
 .source-note,.service-meta { color:var(--sub); font-size:.8rem; margin:4px 0 12px; }
 .service-card footer { justify-content:flex-start; flex-wrap:wrap; border-top:1px solid var(--rule); margin-top:10px; }
 .service-card footer button { border:0; background:transparent; color:var(--accent); min-height:44px; padding:4px; }
+.service-card footer button:first-child { font-weight:600; }
+.service-card footer button + button { margin-inline-start:auto; color:var(--sub); }
 .service-mask,.masked .has-reading .service-value,.masked .has-reading .service-meta { display:none; }
 .masked .has-reading .service-mask { display:block; color:var(--sub); }
 :root {

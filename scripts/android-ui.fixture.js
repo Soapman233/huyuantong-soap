@@ -24,9 +24,9 @@
     '/grades':{gpa:'3.56',items:[{year:'2026',term:'1',courseName:'高等数学',credit:'4',gpa:'3.8',score:'88'}]},
     '/exams':{items:[{courseName:'高等数学',date:'2026-12-30',startTime:'09:00',endTime:'11:00',classroom:'A203',seat:'12',session:'2026-2027-1期末考试'}]},
     '/cxWorks':{readCourses:1,courseCount:1,items:[{title:'阅读报告',course:'大学英语',status:'未交',raw:'截止时间：2026-09-09 18:00'}]},
-    '/msgSettings':{syncIntervalMin:60,reminderLeadMin:10,reminderEnabled:true,notificationAllowed:true,channelEnabled:true,exactAllowed:true,termConfirmed:true,timetableAt:clock,syncAttemptAt:clock,syncError:null},
+    '/msgSettings':{balanceAlerts:{wallet:false,utilities:false},balanceNotificationsAllowed:true,syncIntervalMin:60,reminderLeadMin:10,reminderEnabled:true,notificationAllowed:true,channelEnabled:true,exactAllowed:true,termConfirmed:true,timetableAt:clock,syncAttemptAt:clock,syncError:null},
     '/testReminder':{sent:true},'/retryTimetableSync':{},'/updateWidgetData':{},'/sync':{},'/saveSettings':status,
-    '/pinWidget':{opened:true},'/openAlipayMini':{opened:true},'/openSite':{opened:true},'/openAtrust':{opened:'app'},'/notificationSettings':{},'/exactAlarmSettings':{},
+    '/pinWidget':{opened:true},'/openApp':{opened:true},'/yxyLogin':{opened:true},'/openAlipayMini':{opened:true},'/openSite':{opened:true},'/openAtrust':{opened:'app'},'/notificationSettings':{},'/exactAlarmSettings':{},
     '/yxyAreas':{items:[]},'/yxyClearRoom':{},'/bind':status, '/unbind':{}, '/qzUnbind':{}, '/cxUnbind':{}, '/yxyLogout':{}, '/ujingUnbind':{}
   };
   window.fixture = {setTime(value){clock = RealDate.parse(value);},data,calls:[],delays:{},fail:{},pending:[],hold:{},exits:0,confirm:true,unexpected:[],network:[]};
@@ -37,7 +37,8 @@
     const args = JSON.parse(body || '{}'); fixture.calls.push({route,args});
     if (!(route in data)) fixture.unexpected.push(route);
     if (route === '/appearance' && args.mode) data[route].mode = args.mode;
-    if (route === '/msgSettings') Object.assign(data[route],args);
+    if (route === '/msgSettings' && args.balanceAlertKind) data[route].balanceAlerts[args.balanceAlertKind]=args.enabled;
+    else if (route === '/msgSettings') Object.assign(data[route],args);
     if (route === '/saveSettings') Object.assign(status,args,{termConfirmed:true});
     if (route === '/updateWidgetData') data['/customCourses'] = args.customSlots || [];
     if (route === '/unbind') { status.bound=false; data['/timetable']={slots:[]}; }

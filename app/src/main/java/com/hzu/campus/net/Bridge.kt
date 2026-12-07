@@ -458,6 +458,10 @@ class Bridge(private val ctx: Context, private val web: WebView) {
     /** 消息设置：同步间隔 + 上课提醒提前分钟（读+写一体） */
     private fun msgSettings(body: String): String = synchronized(com.hzu.campus.data.CourseState.lock) {
         val o = Json.parseToJsonElement(body).jsonObject
+        val alerts = com.hzu.campus.ui.BalanceAlerts
+        o["balanceAlertKind"]?.jsonPrimitive?.contentOrNull?.let { kind ->
+            alerts.setEnabled(ctx, kind, o.getValue("enabled").jsonPrimitive.boolean)
+        }
         o["syncIntervalMin"]?.jsonPrimitive?.intOrNull?.let {
             if (it == 0 || it == 30 || it == 60 || it == 360) CredStore.syncIntervalMin = it
         }
@@ -473,6 +477,11 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             put("syncIntervalMin", CredStore.syncIntervalMin)
             put("reminderLeadMin", CredStore.reminderLeadMin)
             put("reminderEnabled", CredStore.reminderEnabled)
+            put("balanceAlerts", buildJsonObject {
+                for (kind in alerts.kinds) put(kind, if (com.hzu.campus.data.InfoCardStore.owner(kind) == null)
+                    JsonNull else JsonPrimitive(kind in alerts.enabledKinds()))
+            })
+            put("balanceNotificationsAllowed", alerts.canNotify(ctx))
             put("notificationsAllowed", com.hzu.campus.ui.ClassReminder.hasPermission(ctx))
             put("exactAllowed", com.hzu.campus.ui.ReminderScheduler.exactAllowed(ctx))
             put("termConfirmed", CredStore.termConfirmed)
@@ -647,6 +656,19 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         return if (min <= 0) 30 * 60_000L else min * 60_000L
     }
 
+    private fun serviceCache(key: String, owner: String?) =
+        com.hzu.campus.data.InfoCardData.snapshot(CredStore.raw.getString(key, null), owner)
+
+    private fun cacheReading(key: String, owner: String?, data: JsonObject) {
+        if (owner == null) return
+        val entry = buildJsonObject {
+            put("owner", owner)
+            put("at", System.currentTimeMillis())
+            put("data", data)
+        }
+        CredStore.raw.edit().putString(key, entry.toString()).apply()
+    }
+
     /**
      * 饮水统计（今日/本周/本月 + 当月订单列表）。
      * 缓存时长跟随同步间隔设置（serviceCacheTtlMs）；服务页卡片和明细页共用；refresh=true 强制联网。
@@ -655,10 +677,9 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         val o: JsonObject = if (body.isBlank()) JsonObject(emptyMap())
         else Json.parseToJsonElement(body).jsonObject
         val refresh = o["refresh"]?.jsonPrimitive?.booleanOrNull ?: false
-        val cached = CredStore.raw.getString("ujing_stats_cache", null)
-        val cachedAt = CredStore.raw.getLong("ujing_stats_at", 0L)
-        val fresh = cached != null && System.currentTimeMillis() - cachedAt < serviceCacheTtlMs()
-        if (!refresh && fresh) return cached ?: "{}"
+        val queryOwner = com.hzu.campus.data.InfoCardStore.owner("water")
+        val cached = serviceCache("ujing_stats_cache", queryOwner)
+        if (!refresh && cached != null && System.currentTimeMillis() - cached.second < serviceCacheTtlMs()) return cached.first
 
         if (!CredStore.isUjingBound()) {
             throw UjingClient.UjingException(UjingClient.UjingException.Kind.AUTH, "还没登录U净")
@@ -693,11 +714,9 @@ class Bridge(private val ctx: Context, private val web: WebView) {
                 }
             }))
             put("cachedAt", System.currentTimeMillis())
-        }.toString()
-        CredStore.raw.edit()
-            .putString("ujing_stats_cache", json)
-            .putLong("ujing_stats_at", System.currentTimeMillis()).apply()
-        return json
+        }
+        cacheReading("ujing_stats_cache", queryOwner, json)
+        return json.toString()
     }
 
     // ---------------- 应用内检查更新 ----------------
@@ -770,34 +789,15 @@ class Bridge(private val ctx: Context, private val web: WebView) {
     }.toString()
 
     private fun yxyCacheJson(): String = buildJsonObject {
-        val j = CredStore.raw.getString("yxy_balance_cache", null)
-        put("json", j ?: "")
+        val j = serviceCache("yxy_balance_cache", com.hzu.campus.data.InfoCardStore.owner("utilities"))
+        put("json", j?.first ?: "")
     }.toString()
 
-    /**
-     * 会话保障，三级策略：
-     *   ① 协议登录态（ymId+deviceId）→ 静默续期 + OAuth 换 shiroJID（自动、无感）
-     *   ② 仅有 shiroJID（旧抓包方式）→ 直接注入
-     *   ③ 都没有 → 引导登录
-     */
+    /** Balance and room lookups share the business session saved at explicit sign-in. */
     private fun ensureYxy() {
-        if (CredStore.isYxyLoginBound()) {
-            // 静默续期 + 换 shiroJID（一次会话内做一次就够，靠 cookieJar 内存态）
-            yxy.fullLogin(
-                YxyClient.LoginSession(
-                    ymId = CredStore.yxyYmId ?: "",
-                    token = CredStore.yxyToken ?: "",
-                    deviceId = CredStore.yxyDeviceId!!,
-                    phone = CredStore.yxyPhone ?: ""
-                )
-            )
-            return
-        }
-        if (CredStore.isYxyBound()) {
-            yxy.setShiroJid(CredStore.yxyCookie!!)
-            return
-        }
-        throw YxyClient.YxyException(YxyClient.YxyException.Kind.AUTH, "还没登录易校园")
+        val cookie = CredStore.yxyCookie?.takeIf { it.isNotBlank() }
+            ?: throw YxyClient.YxyException(YxyClient.YxyException.Kind.AUTH, "请重新绑定易校园，或直接打开官方 App")
+        yxy.setShiroJid(cookie)
     }
 
     /** 发送短信验证码（协议登录第一步） */
@@ -885,10 +885,10 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         val o: JsonObject = if (body.isBlank()) JsonObject(emptyMap())
         else Json.parseToJsonElement(body).jsonObject
         val refresh = o["refresh"]?.jsonPrimitive?.booleanOrNull ?: false
-        val cached = CredStore.raw.getString("yxy_balance_cache", null)
-        val cachedAt = CredStore.raw.getLong("yxy_balance_at", 0L)
-        if (!refresh && !cached.isNullOrBlank() &&
-            System.currentTimeMillis() - cachedAt < serviceCacheTtlMs()) return cached
+        val queryOwner = com.hzu.campus.data.InfoCardStore.owner("utilities")
+        val cached = serviceCache("yxy_balance_cache", queryOwner)
+        if (!refresh && o["roomId"] == null && cached != null &&
+            System.currentTimeMillis() - cached.second < serviceCacheTtlMs()) return cached.first
         ensureYxy()
 
         // 查询目标优先级：请求参数显式指定 > 手动选寝 > 账号绑定房间
@@ -916,7 +916,6 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             }.toString()
         }
 
-        val widgetOwner = com.hzu.campus.data.InfoCardStore.owner("utilities")
         val bal = yxy.fetchBalance(room!!)
 
         return buildJsonObject {
@@ -936,11 +935,11 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             put("needRoom", false)
             put("hasUsage", true)
         }.also { r ->
-            if (o["roomId"] == null) com.hzu.campus.data.InfoCardStore.publish("utilities", widgetOwner, r.toString())
-            CredStore.raw.edit()
-            .putString("yxy_balance_cache", r.toString())
-            .putLong("yxy_balance_at", System.currentTimeMillis())
-            .putLong("yxy_balance_at", System.currentTimeMillis()).apply() }
+            if (o["roomId"] == null && queryOwner != null && queryOwner == com.hzu.campus.data.InfoCardStore.owner("utilities")) {
+                com.hzu.campus.data.InfoCardStore.publish("utilities", queryOwner, r.toString())
+                cacheReading("yxy_balance_cache", queryOwner, r)
+            }
+        }
             .toString()
     }
 
@@ -1065,8 +1064,8 @@ class Bridge(private val ctx: Context, private val web: WebView) {
     }.toString()
 
     private fun qzCacheJson(): String = buildJsonObject {
-        val j = CredStore.raw.getString("qz_bills_cache", null)
-        put("json", j ?: "")
+        val j = serviceCache("qz_bills_cache", com.hzu.campus.data.InfoCardStore.owner("wallet"))
+        put("json", j?.first ?: "")
     }.toString()
 
     /** 所有绑定状态的合并视图，供「我的」页刷新 */
@@ -1127,33 +1126,22 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         else Json.parseToJsonElement(body).jsonObject
         val refresh = o["refresh"]?.jsonPrimitive?.booleanOrNull ?: false
         val month = o["month"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-        // 指定月份的查询不走缓存（缓存只存默认的当前月汇总）
-        if (month != null) {
-            if (!CredStore.isQzBound()) {
-                throw QzClient.QzException(QzClient.QzException.Kind.AUTH, "还没绑定趣智")
-            }
-            if (qz.getSession() == null) {
-                CredStore.qzSession?.let { qz.restoreSession(it) }
-            }
-        }
-        val cached = CredStore.raw.getString("qz_bills_cache", null)
-        val cachedAt = CredStore.raw.getLong("qz_bills_at", 0L)
-        if (!refresh && month == null && !cached.isNullOrBlank() &&
-            System.currentTimeMillis() - cachedAt < serviceCacheTtlMs()) return cached
+        val queryOwner = com.hzu.campus.data.InfoCardStore.owner("wallet")
+        val cached = serviceCache("qz_bills_cache", queryOwner)
+        if (!refresh && month == null && cached != null &&
+            System.currentTimeMillis() - cached.second < serviceCacheTtlMs()) return cached.first
         if (!CredStore.isQzBound()) {
             throw QzClient.QzException(QzClient.QzException.Kind.AUTH, "还没绑定趣智")
         }
         if (qz.getSession() == null) {
             CredStore.qzSession?.let { qz.restoreSession(it) }
         }
-        val widgetOwner = com.hzu.campus.data.InfoCardStore.owner("wallet")
         val w = qz.wallet()
-        val card = qz.campusCard()
         if (month != null) {
             // 指定月份：直接返回该月明细
             val bills = qz.bills(month)
             return buildJsonObject {
-                put("wallet", qz.wallet().money)
+                put("wallet", w.money)
                 put("items", JsonArray(bills.map { b ->
                     buildJsonObject {
                         put("date", b.date); put("money", b.money); put("desc", b.desc)
@@ -1161,6 +1149,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
                 }))
             }.toString()
         }
+        val card = qz.campusCard()
         val report = qz.recentBills()
 
         return buildJsonObject {
@@ -1192,11 +1181,9 @@ class Bridge(private val ctx: Context, private val web: WebView) {
                 }
             }))
         }.also { r ->
-            com.hzu.campus.data.InfoCardStore.publish("wallet", widgetOwner, r.toString())
-            CredStore.raw.edit()
-            .putString("qz_bills_cache", r.toString())
-            .putLong("qz_bills_at", System.currentTimeMillis())
-            .putLong("qz_bills_at", System.currentTimeMillis()).apply() }
+            com.hzu.campus.data.InfoCardStore.publish("wallet", queryOwner, r.toString())
+            cacheReading("qz_bills_cache", queryOwner, r)
+        }
             .toString()
     }
 

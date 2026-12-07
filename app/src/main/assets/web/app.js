@@ -843,26 +843,27 @@
     };
     function mini(label, args) {
       return { label: label, open: function () {
-        native('/openAlipayMini', args).catch(function (e) { toast(e.message); });
+        return native('/openAlipayMini', args);
       } };
     }
-    function card(title, status, route, format, open, bind, shortcut, cacheRoute) {
+    function card(title, status, route, format, open, bind, shortcut, cacheRoute, externalBind) {
       cards.appendChild(window.CampusServiceCard({
-        title: title, format: format, open: open, bind: bind, shortcut: shortcut,
+        title: title, format: format, open: open, bind: bind, shortcut: shortcut, externalBind: externalBind,
+        onError: function (e) { toast(e.message); },
         cached: cacheRoute ? function () { return api(cacheRoute, {}); } : null,
         status: function () { return api(status, {}); },
         read: function (force) { return api(route, { refresh: force }); }
       }));
     }
-    card('趣智 · 钱包', '/qzStatus', '/qzBills', function (d) {
+    card('洗澡热水 · 趣智', '/qzStatus', '/qzBills', function (d) {
       return { value: amountLabel(d.wallet, '元'), note: [
         d.last && d.last.time ? '最近消费 ' + d.last.time.slice(5, 16) : '',
         sourceTime(d.cachedAt)
       ].filter(Boolean).join(' · ') };
-    }, drawQzPage, function () { switchTab('me'); drawAccounts(); },
-      mini('开阀', { appId: '2018090661238647', page: 'pages/index/index', fallback: 'https://ur.alipay.com/_VGY4M41BEGBk4R3OaMhDA' }), '/qzCache');
+    }, drawQzPage, function () { drawQzPage(true); },
+      mini('打开趣智小程序', { appId: '2018090661238647', page: 'pages/index/index', fallback: 'https://ur.alipay.com/_VGY4M41BEGBk4R3OaMhDA' }), '/qzCache');
 
-    card('易校园 · 宿舍水电', '/yxyStatus', '/yxyBalance', function (d) {
+    card('宿舍水电 · 易校园', '/yxyStatus', '/yxyBalance', function (d) {
       if (d.needRoom) return { value: '待选寝室', note: '' };
       var note = [d.roomName];
       (d.items || []).forEach(function (item) {
@@ -871,9 +872,11 @@
       });
       note.push(sourceTime(d.cachedAt));
       return { value: amountLabel(d.total, '元'), note: note.filter(Boolean).join(' · ') };
-    }, drawElec, drawElec, null, '/yxyCache');
+    }, drawElec, function () {
+      return native('/yxyLogin');
+    }, { label: '打开易校园', open: function () { return native('/openApp', {pkg:'cn.com.yunma.school.app'}); } }, '/yxyCache', true);
 
-    card('U净 · 今日饮水', '/ujingStatus', '/ujingWaterStats', function (d) {
+    card('今日饮水 · U净', '/ujingStatus', '/ujingWaterStats', function (d) {
       return { value: amountLabel(d.today && d.today.liters, 'L'), note: [
         d.today && d.today.count != null ? d.today.count + ' 笔订单' : '',
         d.week ? '本周 ' + amountLabel(d.week.liters, 'L') : '',
@@ -881,7 +884,7 @@
         '水量可能含估算', sourceTime(d.cachedAt)
       ].filter(Boolean).join(' · ') };
     }, drawUjingPage, drawUjingLogin,
-      mini('扫码接水', { appId: '2021002174638299', page: 'pages/home/home', fallback: 'https://www.wmslz.com/s/6x8yNo516Zw' }));
+      mini('打开 U净小程序', { appId: '2021002174638299', page: 'pages/home/home', fallback: 'https://www.wmslz.com/s/6x8yNo516Zw' }));
   }
 
   // ---------------- 工作台 ----------------
@@ -999,7 +1002,7 @@
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
         '<div class="semoji">🚿</div>' +
         '<div class="main"><div class="t1">趣智校园 · 洗澡热水</div>' +
-          '<div class="t2">绑定后余额和每次用水就地看，不用跳小程序</div></div>' +
+          '<div class="t2">绑定可查余额，官方端可能需要重新登录。仅开阀可直接用小程序。</div></div>' +
       '</div>'
     );
     body.appendChild(head);
@@ -1030,7 +1033,7 @@
       if (!code) { toast('验证码也要填'); return; }
       smsBtn.disabled = true; smsBtn.textContent = '绑定中…';
       api('/qzBind', { phone: ph, smsCode: code }).then(function () {
-        toast('绑定成功'); loadQz(body);
+        toast('绑定成功'); drawServices();
       }).catch(function (e) {
         toast(e.message || '绑定失败');
         smsBtn.disabled = false; smsBtn.textContent = '绑定';
@@ -1083,7 +1086,7 @@
       if (!/^1\d{10}$/.test(ph) || !pw) { toast('手机号和密码都要填'); return; }
       pwdBtn.disabled = true; pwdBtn.textContent = '绑定中…';
       api('/qzBindPwd', { phone: ph, password: pw }).then(function () {
-        toast('绑定成功'); loadQz(body);
+        toast('绑定成功'); drawServices();
       }).catch(function (e) {
         toast(e.message || '绑定失败');
         pwdBtn.disabled = false; pwdBtn.textContent = '密码绑定';
@@ -1169,7 +1172,7 @@
    * 前提都是要先绑定 shiroJID（官方无网页登录，只能抓包获取）。
    */
   /** 趣智用水明细二级页：月份切换，返回回服务页 */
-  function drawQzPage() {
+  function drawQzPage(binding) {
     subPage = 'qz';
     var p = page(); p.innerHTML = '';
     p.appendChild(el(
@@ -1187,6 +1190,14 @@
         if (subPage === 'qz') { drawServices(); return true; }
         return window.__backQzOrig();
       };
+    }
+
+    if (binding === true) {
+      p.querySelector('h1').textContent = '绑定趣智';
+      var form = el('<div class="card"></div>');
+      p.appendChild(form);
+      qzBindForm(form);
+      return;
     }
 
     // 月份选择条：上月 / 本月 / 自定义（input month）
@@ -1302,6 +1313,7 @@
         '<div class="field"><label>短信验证码</label><div style="display:flex;gap:10px">' +
           '<input id="ujCode" type="tel" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="off" style="flex:1">' +
           '<button class="mini-btn" id="ujSms" style="min-width:96px">获取验证码</button></div></div>' +
+        '<p class="sub">绑定用于查饮水记录，官方端可能需要重新登录。接水可直接打开 U净小程序。</p>' +
         '<button class="btn" id="ujGo">登录</button>' +
       '</div>'
     );
@@ -1495,7 +1507,7 @@
       if (!bound) {
         body.appendChild(el(
           '<p class="sub" style="margin-bottom:12px">用<b>易校园 App 的手机号 + 短信验证码</b>登录，' +
-          '和官方 App 同一个账号。登录一次长期有效（自动续期），无需抓包。</p>'
+          '和官方 App 同一个账号。查询使用已绑定的会话。仅缴费可直接打开易校园。</p>'
         ));
         var b = el('<button class="btn">登录易校园</button>');
         b.onclick = function () {
@@ -2599,7 +2611,7 @@
         body.appendChild(un);
       } else {
         body.appendChild(el(
-          '<p class="sub" style="margin-bottom:12px">绑定后可看热水余额和每次用水记录。</p>' +
+          '<p class="sub" style="margin-bottom:12px">绑定可查余额，官方端可能需要重新登录。仅开阀可直接打开趣智小程序。</p>' +
           '<div class="field"><label>手机号</label><input id="aqzPhone" type="tel" inputmode="numeric" placeholder="趣智手机号" autocomplete="off"></div>' +
           '<div class="field"><label>验证码</label><input id="aqzSms" type="number" inputmode="numeric" placeholder="短信验证码" autocomplete="off"></div>' +
           '<button class="btn ghost" id="aqzSend" style="margin-bottom:10px">发送验证码</button>' +
@@ -2741,7 +2753,7 @@
       } else {
         ybody.appendChild(el(
           '<p class="sub" style="margin-bottom:12px">用易校园 App 的手机号验证码登录，' +
-          '登录一次长期有效。绑定后服务页直接显示水电余额。</p>' +
+          '绑定后官方端可能需要重新登录。仅缴费可直接打开易校园。</p>' +
           '<div class="field"><label>手机号</label><input id="ayxyPhone" type="tel" inputmode="numeric" placeholder="易校园手机号" autocomplete="off"></div>' +
           '<div class="field"><label>验证码</label><input id="ayxySms" type="number" inputmode="numeric" placeholder="短信验证码" autocomplete="off"></div>' +
           '<button class="btn ghost" id="ayxySend" style="margin-bottom:10px">获取验证码</button>' +
@@ -2810,7 +2822,7 @@
         };
       } else {
         ubody.appendChild(el(
-          '<p class="sub" style="margin-bottom:12px">绑定后服务页显示饮水统计和用水记录。</p>' +
+          '<p class="sub" style="margin-bottom:12px">绑定用于查饮水记录，官方端可能需要重新登录。接水可直接打开 U净小程序。</p>' +
           '<div class="field"><label>手机号</label><input id="aujPhone" type="tel" inputmode="numeric" placeholder="U净手机号" autocomplete="off"></div>' +
           '<div class="field"><label>验证码</label><input id="aujSms" type="number" inputmode="numeric" placeholder="短信验证码" autocomplete="off"></div>' +
           '<button class="btn ghost" id="aujSend" style="margin-bottom:10px">获取验证码</button>' +
@@ -2970,6 +2982,29 @@
         '<p>' + esc(d.syncError || (d.timetableAt ? '当前使用该次同步的课表；本地编辑不会更新此时间。' : '尚未同步教务课表。')) + '</p>' +
         (d.syncError && d.timetableAt ? '<p>同步未成功，仍使用上次缓存。请确认是否有调课。</p>' : '') +
         '<button class="mini-btn">立即同步课表</button></div>');
+      if (d.balanceAlerts) {
+        var alerts = el('<section><h2>低余额提醒</h2><p class="sub">低于 10 元时提醒一次，约每小时检查。</p></section>');
+        [['utilities','宿舍水电'],['wallet','洗澡热水']].forEach(function (item) {
+          var enabled = d.balanceAlerts[item[0]];
+          var label = el('<label class="row"><span class="main"></span><input type="checkbox"></label>');
+          label.querySelector('span').textContent = item[1] + (enabled == null ? ' · 待绑定' : '');
+          var control = label.querySelector('input');
+          control.checked = enabled === true;
+          control.disabled = enabled == null;
+          control.onchange = function () {
+            control.disabled = true;
+            api('/msgSettings', {balanceAlertKind:item[0], enabled:control.checked}).then(drawMsgSettings)
+              .catch(function (e) { control.checked = !control.checked; control.disabled = false; toast(e.message); });
+          };
+          alerts.appendChild(label);
+        });
+        if (!d.balanceNotificationsAllowed && Object.values(d.balanceAlerts).includes(true)) {
+          var permission = el('<button class="mini-btn">允许余额通知</button>');
+          permission.onclick = function () { native('/notificationSettings',{channel:'balance'}).catch(function (e) { toast(e.message); }); };
+          alerts.appendChild(permission);
+        }
+        card.appendChild(alerts);
+      }
       s1.appendChild(syncStatus);
       syncStatus.querySelector('button').onclick = function () {
         this.disabled = true; this.textContent = '同步中…';

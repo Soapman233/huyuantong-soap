@@ -10,3 +10,6 @@
 /app/src/main/java/com/hzu/campus/ui/WebActivity.kt whitespace=cr-at-eol
 /app/src/main/java/com/hzu/campus/ui/YxyLoginActivity.kt whitespace=cr-at-eol
 /app/src/main/java/com/hzu/campus/ui/ZfWebLoginActivity.kt whitespace=cr-at-eol
+/app/src/main/java/com/hzu/campus/net/QzClient.kt whitespace=cr-at-eol
+/app/src/main/java/com/hzu/campus/net/UiBridge.kt whitespace=cr-at-eol
+/app/src/main/java/com/hzu/campus/ui/NextClassWidget.kt whitespace=cr-at-eol

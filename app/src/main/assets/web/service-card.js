@@ -18,24 +18,49 @@ window.CampusServiceCard = function (options) {
     action.textContent = label;
     action.onclick = handler;
   }
+  async function openExternal(button, launch) {
+    button.disabled = true;
+    let resumed = false, opened = false;
+    function onReturn() {
+      resumed = true;
+      if (!opened || window.__serviceReturned !== onReturn) return;
+      window.__serviceReturned = null;
+      if (card.isConnected) load(true);
+    }
+    window.__serviceReturned = onReturn;
+    try {
+      await launch();
+      opened = true;
+      if (resumed) onReturn();
+    } catch (error) {
+      if (window.__serviceReturned === onReturn) window.__serviceReturned = null;
+      options.onError(error);
+    } finally {
+      button.disabled = false;
+    }
+  }
+  const bind = options.externalBind ? () => openExternal(action, options.bind) : options.bind;
   if (options.shortcut) {
     const shortcut = document.createElement('button');
     shortcut.textContent = options.shortcut.label;
-    shortcut.onclick = options.shortcut.open;
+    shortcut.onclick = () => openExternal(shortcut, options.shortcut.open);
     footer.appendChild(shortcut);
   }
   let hasReading = false;
+  let lastNote = '';
   let loading = false;
+  let refreshPending = false;
   function show(data) {
     const reading = options.format(data);
     value.textContent = reading.value;
-    meta.textContent = reading.note;
+    lastNote = reading.note;
+    meta.textContent = lastNote;
     hasReading = !data.needRoom;
     card.classList.toggle('has-reading', hasReading);
     setAction(data.needRoom ? '选择寝室' : '查看明细', options.open);
   }
   async function load(force) {
-    if (loading) return;
+    if (loading) { if (force) refreshPending = true; return; }
     loading = true;
     refresh.disabled = true;
     meta.textContent = '读取中…';
@@ -46,7 +71,7 @@ window.CampusServiceCard = function (options) {
         value.textContent = '未绑定';
         hasReading = false;
         meta.textContent = '';
-        setAction('绑定账号', options.bind);
+        setAction('绑定账号', bind);
         return;
       }
       if (!force && options.cached) {
@@ -65,12 +90,16 @@ window.CampusServiceCard = function (options) {
         hasReading = false;
         card.classList.remove('has-reading');
       }
-      meta.textContent = (hasReading ? '上次结果 · ' : '') + (error.message || '读取失败');
+      meta.textContent = [hasReading && '上次结果', hasReading && lastNote, error.message || '读取失败'].filter(Boolean).join(' · ');
       setAction(error.kind === 'auth' ? '重新登录' : '重试',
-        error.kind === 'auth' ? options.bind : () => load(true));
+        error.kind === 'auth' ? bind : () => load(true));
     } finally {
       loading = false;
       refresh.disabled = false;
+      if (refreshPending && card.isConnected) {
+        refreshPending = false;
+        load(true);
+      }
     }
   }
   action.hidden = true;

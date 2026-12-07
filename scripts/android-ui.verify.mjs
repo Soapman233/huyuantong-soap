@@ -171,6 +171,55 @@ try {
   });
   const card = n => '.service-card:nth-child('+n+')';
   const displayed = () => evaluate("document.querySelector('#page').innerText");
+  await check('official services work without binding; returning refreshes only the opened card',async()=>{
+    const routes=['/qzBills','/yxyBalance','/ujingWaterStats'];
+    const statuses=['/qzStatus','/yxyStatus','/ujingStatus'];
+    const labels=['打开趣智小程序','打开易校园','打开 U净小程序'];
+    for(const bound of [false,true]) {
+      await evaluate(`for(const path of ${JSON.stringify(statuses)}) fixture.data[path].bound=${bound}`);
+      await tab('services');
+      for(const [i,route] of routes.entries()) {
+        const shortcut=card(i+1)+' footer button:last-child';
+        assert.equal(await evaluate(`document.querySelector('${shortcut}').textContent`),labels[i]);
+        await evaluate('fixture.calls.length=0');
+        await click(shortcut);
+        await evaluate('window.__serviceReturned()');
+        await wait(`fixture.calls.some(c=>c.route==='${statuses[i]}')`);
+        if(bound) await wait(`fixture.calls.some(c=>c.route==='${route}' && c.args.refresh)`);
+        const calls=await evaluate('fixture.calls.map(c=>c.route)');
+        assert.deepEqual(calls,[i===1?'/openApp':'/openAlipayMini',statuses[i],...(bound?[route]:[])]);
+        assert.ok(await evaluate('window.__serviceReturned === null'));
+      }
+    }
+    await evaluate("fixture.fail['/openApp']='missing'");
+    await click(card(2)+' footer button:last-child');
+    assert.ok(await evaluate("window.__serviceReturned === null && !!document.querySelector('#toast').textContent"));
+    await evaluate("delete fixture.fail['/openApp']");
+  });
+  await check('low balance reminders are independently opt-in',async()=>{
+    await tab('me'); await click('#goMsgSettings');
+    const controls='#page label.row input[type=checkbox]';
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${controls}'),n=>n.checked)`),[false,false]);
+    await click(controls);
+    await wait("fixture.data['/msgSettings'].balanceAlerts.utilities===true");
+    assert.equal(await evaluate("fixture.data['/msgSettings'].balanceAlerts.wallet"),false);
+    await click(controls);
+    await wait("fixture.data['/msgSettings'].balanceAlerts.utilities===false");
+  });
+  await check('expired sessions ask for explicit binding on the affected service',async()=>{
+    for (const route of ['/qzBills','/yxyBalance','/ujingWaterStats']) {
+      await evaluate(`fixture.fail['${route}']='auth'`);
+    }
+    await tab('services');
+    for (const index of [1,2,3]) assert.equal(await evaluate(`document.querySelector('${card(index)} footer button').textContent`),'重新登录');
+    await click(card(1)+' footer button'); assert.ok(await evaluate("!!document.querySelector('#qzPhone')"));
+    await click('#backBtn');
+    await click(card(2)+' footer button'); assert.ok(await evaluate("fixture.calls.some(c=>c.route==='/yxyLogin')"));
+    await evaluate("delete fixture.fail['/yxyBalance']; window.__serviceReturned()");
+    await wait("document.querySelectorAll('.service-card')[1].innerText.includes('42.60 元')");
+    await click(card(3)+' footer button'); assert.ok(await evaluate("!!document.querySelector('#ujPhone')"));
+    await evaluate("delete fixture.fail['/qzBills']; delete fixture.fail['/ujingWaterStats']");
+  });
   await check('balances, meter units and water orders retain their own source',async()=>{
     await tab('services');
     const text=await displayed();

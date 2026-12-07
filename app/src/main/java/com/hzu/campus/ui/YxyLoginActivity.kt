@@ -68,7 +68,7 @@ class YxyLoginActivity : AppCompatActivity() {
 
         root.addView(head("易校园水电 · 登录", 22f, R.color.campus_text))
         root.addView(head(
-            "用易校园 App 的手机号登录，和官方 App 同一个账号。登录一次长期有效，无需抓包。",
+            "用易校园 App 的手机号登录，和官方 App 同一个账号。绑定后可查寝室水电，官方端可能需要重新登录。仅缴费可直接使用易校园。",
             13f, R.color.campus_sub, 8
         ))
 

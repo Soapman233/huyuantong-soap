@@ -141,6 +141,7 @@ class MainActivity : AppCompatActivity() {
         kotlin.concurrent.thread(name = "reminder-resume") {
             runCatching { ReminderScheduler.dataChanged(applicationContext) }
         }
+        if (::web.isInitialized) web.evaluateJavascript("window.__serviceReturned && window.__serviceReturned()", null)
         if (::web.isInitialized) web.evaluateJavascript("window.__reminderResume && window.__reminderResume()", null)
     }
 
