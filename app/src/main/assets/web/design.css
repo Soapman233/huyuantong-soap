@@ -118,3 +118,33 @@ select,textarea { color:var(--text); background:var(--field); max-width:100%; }
 @media(max-width:359px) { #page { padding-left:14px; padding-right:14px; } .card { padding:14px; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
 .course-summary { margin: 0 0 6px; color: var(--text); font-size: var(--body); font-weight: 600; }
+.schedule-head { padding-bottom:0; gap:8px; }
+.schedule-head h1 { margin:0; letter-spacing:-.035em; }
+.schedule-head .icon-btn { border:0; background:var(--card); color:var(--accent); }
+.schedule-add { font-size:1.6rem; font-weight:400; }
+.schedule-date { margin:3px 0 18px; color:var(--sub); font-size:var(--note); }
+.course-summary { margin:0 0 12px; }
+.schedule-hero {
+  width:100%; display:grid; text-align:start; border:0; border-radius:22px;
+  padding:19px 20px 14px; color:#fff; background-color:#0867df;
+  background-image:radial-gradient(circle at 89% 15%,transparent 0 64px,#ffffff20 65px,transparent 66px 92px,#ffffff0a 93px 116px,transparent 117px);
+  cursor:pointer; font-weight:400;
+}
+.schedule-hero .hero-label,.schedule-hero .hero-foot { font-size:.78rem; }
+.schedule-hero .hero-name { margin:10px 0 6px; font-size:1.55rem; font-weight:700; line-height:1.25; }
+.schedule-hero .hero-line { line-height:1.5; font-size:.84rem; }
+.schedule-hero .hero-foot { display:flex; gap:8px; flex-wrap:wrap; justify-content:space-between; border-top:1px solid #ffffff45; margin-top:14px; padding-top:10px; }
+.schedule-week { justify-content:space-between; margin:4px 0 0; }
+.schedule-week button { background:transparent; box-shadow:none; border:0; min-width:44px; font-size:1.2rem; }
+.schedule-week .week-current { font-size:1rem; color:var(--text); font-weight:650; }
+.week-current small { color:var(--sub); font-size:.76rem; font-weight:400; }
+.schedule-days { display:flex; gap:6px; justify-content:flex-end; }
+.schedule-days button { min-height:44px; padding:0 9px; border:0; background:transparent; color:var(--sub); font-size:.78rem; }
+.schedule-days button[aria-pressed="true"] { color:var(--accent); font-weight:650; }
+.schedule-grid { grid-template-columns:27px repeat(var(--days),minmax(0,1fr)); gap:3px; }
+.schedule-grid .dhead.today,.schedule-grid .cell.today { background:transparent; }
+.schedule-grid .pcol i { font-size:.60rem; }
+.schedule-grid .blk { border:0; text-align:start; justify-content:center; min-height:0; padding:5px; cursor:pointer; }
+.schedule-grid .blk .bn { font-size:.74rem; font-weight:600; line-height:1.25; }
+.schedule-grid .blk .br { font-size:.64rem; line-height:1.3; }
+.schedule-source { margin:12px 0 0; }

@@ -5,10 +5,14 @@
   window.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } };
   localStorage.clear(); localStorage.setItem('updLastCheck','2026-09-06');
   const status = {bound:true,name:'测试同学',xh:'TEST-ONLY',className:'软件工程测试班',termStart:'2026-09-07',termWeeks:20,termConfirmed:true,ttAt:clock,gradesAt:clock,examsAt:clock};
-  const course = {courseName:'高等数学 <测试>',weekday:1,start:1,end:2,weeks:[1,2,3],classroom:'A203',teacher:'测试教师',rawZcd:'1-3周',parity:'NONE',credit:'4',courseType:'必修'};
+  const course = {courseName:'高等数学 A',weekday:1,start:1,end:2,weeks:[1,2,3],classroom:'A203',teacher:'陈老师',rawZcd:'1-3周',parity:'NONE',credit:'4',courseType:'必修'};
   const data = {
     '/status':status,'/customCourses':[], '/autoSync':{synced:false},'/updCheck':{upToDate:true},
-    '/timetable':{slots:[course,{...course,courseName:'大学英语',weekday:6,start:11,end:12}],practice:[{...course,courseName:'实习实践',start:0,end:0,weekday:0}]},
+    '/timetable':{slots:[course,
+      {...course,courseName:'设计基础',weekday:3,start:1,end:3,classroom:'艺术楼'},
+      {...course,courseName:'计算机基础',weekday:5,start:2,end:3,classroom:'C302'},
+      {...course,courseName:'体育',weekday:4,start:4,end:5,classroom:'田径场'},
+      {...course,courseName:'大学英语',weekday:6,start:11,end:12,classroom:'B401'}],practice:[{...course,courseName:'实习实践',start:0,end:0,weekday:0}]},
     '/qzStatus':{bound:true},'/ujingStatus':{bound:true},'/yxyStatus':{bound:true},'/cxStatus':{bound:true},'/ujingSendSms':{},
     '/qzBills':{wallet:'86.50',last:{time:'2026-09-07 06:30',money:'1.20'},thisMonth:{label:'9月',sum:3.2},items:[{date:'2026-09-07 06:30',desc:'用水',money:'1.20'}]},
     '/ujingWaterStats':{today:{liters:'2.0',count:3,money:'0.60'},week:{liters:'7.0'},month:{liters:'8.0',money:'2.40'},items:[{time:'2026-09-07 06:30',date:'2026-09-07',money:'0.60',liters:'2.0'}]},

@@ -314,14 +314,27 @@
     }
     var c = summary.course;
     var ongoing = summary.kind === 'ongoing';
-    node.textContent = [
-      ongoing ? '上课中' : '下一节',
-      ongoing ? PERIODS[c.end - 1].e + ' 下课' : PERIODS[c.start - 1].s,
-      c.courseName, c.classroom || '教室待定',
-      summary.concurrent > 1 ? '同时段共 ' + summary.concurrent + ' 门' : ''
-    ].filter(Boolean).join(' · ');
+    var label = ongoing ? '上课中 · ' + PERIODS[c.end - 1].e + ' 下课' :
+      '下一节课 · ' + PERIODS[c.start - 1].s + ' 开始';
+    var range = c.start === c.end ? c.start : c.start + '–' + c.end;
+    var footer = summary.concurrent > 1 ? '同时段共 ' + summary.concurrent + ' 门' : '今日共 ' + summary.items.length + ' 门课';
+    var contents = '<span class="hero-label">' + esc(label) + '</span>' +
+      '<strong class="hero-name">' + esc(c.courseName) + '</strong>' +
+      '<span class="hero-line">' + esc(c.classroom || '教室待定') + '</span>' +
+      '<span class="hero-line">' + esc([c.teacher, '第 ' + range + ' 节'].filter(Boolean).join(' · ')) + '</span>' +
+      '<span class="hero-foot"><span>' + esc(footer) + '</span><span>查看详情 ↗</span></span>';
+    var button = node.querySelector('button');
+    if (!button) {
+      button = document.createElement('button');
+      button.className = 'schedule-hero';
+      node.textContent = '';
+      node.appendChild(button);
+    }
+    button.innerHTML = contents;
+    button.onclick = function () { showCourse(c); };
   }
 
+  var weekendView = null;
   function drawSchedule() {
     var p = page();
     var w = state.week == null ? currentWeek() : state.week;
@@ -331,14 +344,20 @@
 
     // 顶栏
     p.appendChild(el(
-      '<div class="head">' +
+      '<div class="head schedule-head">' +
         '<h1>课表</h1><div class="sp"></div>' +
         '<button class="icon-btn" id="btnRefresh" aria-label="刷新">' +
           '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>' +
         '</button>' +
+        (state.tt ? '<button class="icon-btn schedule-add" id="scheduleAdd" aria-label="添加课程">+</button>' : '') +
       '</div>'
     ));
 
+    var campusDateLabel = new Date().toLocaleDateString('zh-CN', {
+      timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'long'
+    });
+    p.appendChild(el('<p class="schedule-date">' + esc(campusDateLabel) + '</p>'));
+    document.getElementById('btnRefresh').onclick = function () { loadTimetable(true); };
     var tt = state.tt;
     if (!tt) {
       p.appendChild(el(
@@ -357,26 +376,33 @@
       p.appendChild(calibration);
     }
     if (state.status && state.status.termConfirmed) {
-      var summary = el('<p class="course-summary" id="courseSummary"></p>');
+      var summary = el('<div class="course-summary" id="courseSummary"></div>');
       updateCourseSummary(summary);
       p.appendChild(summary);
     }
-    p.appendChild(el('<p class="source-note">正方教务' + (loadCustom().length ? ' + 手动课程' : '') + ' ' + esc(sourceTime(tt.cachedAt)) + '</p>'));
-    // 周切换
-    var bar = el(
-      '<div class="wkbar">' +
-        '<button id="prevW">‹</button>' +
-        '<div class="t">第 ' + w + ' 周 · 共 ' + MW + ' 周</div>' +
-        '<button id="nextW">›</button>' +
-        '<button id="curW">今天</button>' +
-      '</div>'
-    );
+    var allSlots = tt.slots.concat(loadCustom());
+    var weekend = weekendView == null ? todayWeekday() >= 6 : weekendView;
+    var firstDay = weekend ? 6 : 1, lastDay = weekend ? 7 : 5;
+    var weekendCount = allSlots.filter(function (c) {
+      return c.weekday >= 6 && c.weekday <= 7 && c.weeks.indexOf(w) >= 0;
+    }).length;
+    p.querySelector('#scheduleAdd').onclick = function () {
+      showAddCourse(w, todayWeekday(), nowPeriod() || 1);
+    };
+    var bar = el('<div class="wkbar schedule-week">' +
+      '<button id="prevW" aria-label="上一周">‹</button>' +
+      '<button class="week-current" id="curW" aria-label="回到本周">第 ' + w + ' 周 <small>/ ' + MW + ' 周</small></button>' +
+      '<button id="nextW" aria-label="下一周">›</button></div>');
     p.appendChild(bar);
     bar.querySelector('#prevW').onclick = function () { state.week = Math.max(1, w - 1); drawSchedule(); };
     bar.querySelector('#nextW').onclick = function () { state.week = Math.min(MW, w + 1); drawSchedule(); };
-    bar.querySelector('#curW').onclick = function () { state.week = null; drawSchedule(); };
+    bar.querySelector('#curW').onclick = function () { state.week = null; weekendView = null; drawSchedule(); };
+    var days = el('<div class="schedule-days"><button aria-pressed="' + !weekend + '">工作日</button>' +
+      '<button aria-pressed="' + weekend + '">周末' + (weekendCount ? ' · ' + weekendCount : '') + '</button></div>');
+    p.appendChild(days);
+    days.firstElementChild.onclick = function () { weekendView = false; drawSchedule(); };
+    days.lastElementChild.onclick = function () { weekendView = true; drawSchedule(); };
 
-    // 网格：显式 12 行，表头占第 1 行
     var cols = ['一', '二', '三', '四', '五', '六', '日'];
     var twd = todayWeekday(), curW = actualWeek();
     var PD = PERIODS;
@@ -390,16 +416,16 @@
       }
     }
 
-    var html = '<div class="grid">';
+    var html = '<div class="grid schedule-grid" style="--days:' + (lastDay - firstDay + 1) + '">';
 
     // 表头行：星期 + 日期（显示当前查看的那一周，非本周时日期偏移）
     html += '<div class="dhead"></div>';
-    for (var i = 0; i < 7; i++) {
+    for (var i = firstDay - 1; i < lastDay; i++) {
       var isToday = (w === curW && (i + 1) === twd);
       var dateStr = weekDates[i] || '待校准';
       html += '<div class="dhead' + (isToday ? ' today' : '') + '" ' +
-              'style="grid-column:' + (i + 2) + ';grid-row:1">' +
-              '<b>' + cols[i] + '</b><i>' + dateStr + '</i></div>';
+              'style="grid-column:' + (i - firstDay + 3) + ';grid-row:1">' +
+              '<b>周' + cols[i] + '</b><i>' + dateStr + '</i></div>';
     }
 
     // 节次栏（节号 + 开始/结束时间）+ 空格子
@@ -409,11 +435,11 @@
       var t = PD[per - 1];
       var nowCls = (per === np && w === curW && twd === todayWeekday()) ? ' nowp' : '';
       html += '<div class="pcol' + nowCls + '" style="grid-column:1;grid-row:' + row + '">' +
-              '<b>' + per + '</b><i>' + t.s + '</i><i>' + t.e + '</i></div>';
-      for (var d = 1; d <= 7; d++) {
+              '<b>' + per + '</b><i>' + t.s + '</i></div>';
+      for (var d = firstDay; d <= lastDay; d++) {
         var isT = (w === curW && d === twd);
         html += '<div class="cell' + (isT ? ' today' : '') + '" ' +
-                'style="grid-column:' + (d + 1) + ';grid-row:' + row + '"></div>';
+                'style="grid-column:' + (d - firstDay + 2) + ';grid-row:' + row + '"></div>';
       }
     }
     html += '</div>';
@@ -424,9 +450,8 @@
     p.appendChild(grid);
 
     // 填课：教务课表 + 本地自定义课程 合并
-    var allSlots = tt.slots.concat(loadCustom());
     allSlots.forEach(function (s) {
-      if (s.weekday < 1 || s.weekday > 7) return;
+      if (s.weekday < firstDay || s.weekday > lastDay) return;
       if (s.weeks.indexOf(w) === -1) return;
 
       var start = Math.max(1, Math.min(s.start, 12));
@@ -436,15 +461,14 @@
       // 正在上的课：今天 + 当前周 + 当前节次在该课范围内
       var isLive = (w === curW && s.weekday === twd &&
                     np >= s.start && np <= s.end);
-      var blk = document.createElement('div');
+      var blk = document.createElement('button');
       blk.className = 'blk' + (isLive ? ' live' : '');
-      blk.style.gridColumn = (s.weekday + 1);
+      blk.style.gridColumn = (s.weekday - firstDay + 2);
       blk.style.gridRow = (start + 1) + ' / ' + (end + 2);   // +1 让过表头行，end+2 是开区间
-      blk.style.background = 'linear-gradient(180deg,' + c[0] + ',' + c[1] + ')';
+      blk.style.background = c[0];
       blk.style.margin = '1px';
 
       var room = (s.classroom || '').split(',')[0];
-      var teacher = (s.teacher || '').split(',')[0];
       var span = end - start + 1;
       var tight = span <= 1;   // 单节课放不下三行
 
@@ -452,7 +476,6 @@
         (isLive ? '<span class="liveTag">上课中</span>' : '') +
         '<span class="bn">' + esc(s.courseName) + '</span>' +
         (!tight && room ? '<span class="br">' + esc(room) + '</span>' : '') +
-        (!tight && span >= 2 && teacher ? '<span class="bt">' + esc(teacher) + '</span>' : '') +
         (s.parity === 'ODD' ? '<span class="par">单</span>' :
          s.parity === 'EVEN' ? '<span class="par">双</span>' : '');
 
@@ -497,12 +520,11 @@
     // 给空格子补 data 属性（原渲染只有 style 定位，加 data 供双击定位）
     grid.querySelectorAll('.cell').forEach(function (c2) {
       var col = c2.style.gridColumn, row = c2.style.gridRow;
-      c2.dataset.d = (+col) - 1;
+      c2.dataset.d = (+col) + firstDay - 2;
       c2.dataset.p = (+row) - 1;
     });
 
-    document.getElementById('btnRefresh').onclick = function () { loadTimetable(true); };
-
+    p.appendChild(el('<p class="source-note schedule-source">正方教务' + (loadCustom().length ? ' + 手动课程' : '') + ' ' + esc(sourceTime(tt.cachedAt)) + '</p>'));
     // 左右滑动切周（跟手，松手翻页；横向要压过纵向 1.4 倍才接管，避免和上下滚打架）
     attachSwipe(grid);
   }
@@ -576,7 +598,10 @@
       '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
         '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
           '<h2 style="margin:0 0 4px;font-size:18px">添加课程</h2>' +
-          '<p class="muted" style="margin:0 0 14px">星期' + weekday + ' · 第 ' + period + ' 节起</p>' +
+          '<div class="field"><label for="acDay">星期</label><select id="acDay">' +
+            ['一','二','三','四','五','六','日'].map(function (day, i) {
+              return '<option value="' + (i+1) + '"' + (weekday === i+1 ? ' selected' : '') + '>周' + day + '</option>';
+            }).join('') + '</select></div>' +
           '<div class="field"><label>课程名称</label><input id="acName" placeholder="如：班会"></div>' +
           '<div class="field"><label>地点（可选）</label><input id="acRoom" placeholder="如：5-101"></div>' +
           '<div class="field"><label>教师（可选）</label><input id="acTeacher" placeholder="授课教师"></div>' +
@@ -593,6 +618,7 @@
     mask.querySelector('#acCancel').onclick = function () { mask.remove(); };
     mask.onclick = function (e) { if (e.target === mask) mask.remove(); };
     mask.querySelector('#acSave').onclick = function () {
+      weekday = +mask.querySelector('#acDay').value;
       var name = mask.querySelector('#acName').value.trim();
       if (!name) { toast('课程名要填'); return; }
       var start = Math.max(1, Math.min(+mask.querySelector('#acStart').value || period, 12));

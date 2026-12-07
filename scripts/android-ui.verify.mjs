@@ -58,6 +58,17 @@ try {
       if (width===390) await screenshot(name);
     }
   }
+  await check('schedule hero details, weekend coordinates and add-course entry',async()=>{
+    await tab('schedule'); await click('.schedule-hero');
+    assert.ok(await evaluate("!!document.querySelector('#closeSheet')"));
+    await click('#closeSheet'); await click('.schedule-days button:last-child');
+    assert.ok(await has('大学英语'));
+    assert.equal(await evaluate("document.querySelector('.blk').style.gridColumn"),'2');
+    await evaluate("Array.from(document.querySelectorAll('.cell')).find(c=>c.dataset.d==='6' && c.dataset.p==='3').dispatchEvent(new Event('dblclick',{bubbles:true}))");
+    assert.equal(await evaluate("document.querySelector('#acDay').value"),'6'); await click('#acCancel');
+    await click('#scheduleAdd'); assert.ok(await evaluate("!!document.querySelector('#acDay')")); await click('#acCancel');
+    await click('.schedule-days button:first-child'); assert.ok(!await has('大学英语'));
+  });
   await check('school data, source and local homework are distinct', async()=>{
     await tab('schedule'); assert.ok(await has('高等数学')); assert.ok(await has('正方教务'));
     await click('#nextW'); await click('#prevW'); await tab('study');
