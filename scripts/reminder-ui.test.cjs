@@ -17,7 +17,7 @@ function app() {
   const node = { addEventListener() {}, classList: { add() {}, remove() {} } };
   const bridge = { api(route, body, id) { requests.push({ route, body: JSON.parse(body || '{}'), id }); } };
   const context = vm.createContext({
-    window: { Android: bridge, CampusUI: require('../app/src/main/assets/web/ui-model.js') }, Android: bridge, Date: Clock,
+    window: { Android: bridge }, Android: bridge, Date: Clock,
     document: { getElementById() { return node; } },
     setTimeout() {}, clearTimeout() {},
     localStorage: { getItem(k) { return storage.get(k) || null; }, setItem(k, v) { storage.set(k, v); }, removeItem(k) { storage.delete(k); } }

@@ -8,6 +8,7 @@ import com.hzu.campus.ui.WebCacheJanitor
 import kotlin.concurrent.thread
 
 class CampusApp : Application() {
+    // MainActivity onCreate 时会把真正的 Bridge 实例挂进来（构造需要 WebView）
     override fun onCreate() {
         super.onCreate()
         instance = this

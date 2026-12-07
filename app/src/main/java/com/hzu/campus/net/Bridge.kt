@@ -33,7 +33,12 @@ class Bridge(private val ctx: Context, private val web: WebView) {
                     CredStore.syncIntervalMin, CredStore.timetableCacheAt, System.currentTimeMillis(), true)) return true
             // Authentication failures need user action, not repeated password attempts.
             if (CredStore.raw.getBoolean("timetable_auth_required", false)) return true
-            return try { TimetableSync.refresh(); true } catch (_: Exception) { false }
+            return try {
+                TimetableSync.refresh()
+                // 成绩/考试也按同一间隔跟随刷新（失败不影响课表结果，下次再试）
+                runCatching { com.hzu.campus.net.Bridge.BridgeAccess.refreshGradesAndExams() }
+                true
+            } catch (_: Exception) { false }
         }
         /** 单例客户端，保持 cookie 会话 */
         val instance = ZfClient()
@@ -48,6 +53,17 @@ class Bridge(private val ctx: Context, private val web: WebView) {
     private fun reply(cb: String, json: String) {
         web.post {
             web.evaluateJavascript("window.__api && window.__api('$cb', $json)", null)
+        }
+    }
+
+    /** companion autoSyncNow 用：静态句柄指向实例方法（CampusApp 启动时赋值） */
+    object BridgeAccess {
+        @Volatile var host: Bridge? = null
+        fun refreshGradesAndExams() {
+            host?.let {
+                runCatching { it.grades("{\"refresh\":true}") }
+                runCatching { it.exams("{\"refresh\":true}") }
+            }
         }
     }
 
@@ -608,9 +624,21 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         return buildJsonObject { put("bound", true); put("phone", phone) }.toString()
     }
 
+
+    /**
+     * 服务数据缓存有效期（毫秒）：跟「消息设置 → 同步间隔」走。
+     *   0（每次打开同步）→ 30 分钟，避免服务页每次切换 tab 都打网络；
+     *   30/60/360 → 正好等于所选间隔。
+     * 手动点「刷新」始终绕过缓存。
+     */
+    private fun serviceCacheTtlMs(): Long {
+        val min = CredStore.syncIntervalMin
+        return if (min <= 0) 30 * 60_000L else min * 60_000L
+    }
+
     /**
      * 饮水统计（今日/本周/本月 + 当月订单列表）。
-     * 缓存 10 分钟：服务页卡片和明细页共用；refresh=true 强制联网。
+     * 缓存时长跟随同步间隔设置（serviceCacheTtlMs）；服务页卡片和明细页共用；refresh=true 强制联网。
      */
     private fun ujingWaterStats(body: String): String {
         val o: JsonObject = if (body.isBlank()) JsonObject(emptyMap())
@@ -618,7 +646,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         val refresh = o["refresh"]?.jsonPrimitive?.booleanOrNull ?: false
         val cached = CredStore.raw.getString("ujing_stats_cache", null)
         val cachedAt = CredStore.raw.getLong("ujing_stats_at", 0L)
-        val fresh = cached != null && System.currentTimeMillis() - cachedAt < 10 * 60 * 1000
+        val fresh = cached != null && System.currentTimeMillis() - cachedAt < serviceCacheTtlMs()
         if (!refresh && fresh) return cached ?: "{}"
 
         if (!CredStore.isUjingBound()) {
@@ -847,7 +875,9 @@ class Bridge(private val ctx: Context, private val web: WebView) {
         else Json.parseToJsonElement(body).jsonObject
         val refresh = o["refresh"]?.jsonPrimitive?.booleanOrNull ?: false
         val cached = CredStore.raw.getString("yxy_balance_cache", null)
-        if (!refresh && !cached.isNullOrBlank()) return cached
+        val cachedAt = CredStore.raw.getLong("yxy_balance_at", 0L)
+        if (!refresh && !cached.isNullOrBlank() &&
+            System.currentTimeMillis() - cachedAt < serviceCacheTtlMs()) return cached
         ensureYxy()
 
         // 查询目标优先级：请求参数显式指定 > 手动选寝 > 账号绑定房间
@@ -897,6 +927,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             if (o["roomId"] == null) com.hzu.campus.data.InfoCardStore.publish("utilities", widgetOwner, r.toString())
             CredStore.raw.edit()
             .putString("yxy_balance_cache", r.toString())
+            .putLong("yxy_balance_at", System.currentTimeMillis())
             .putLong("yxy_balance_at", System.currentTimeMillis()).apply() }
             .toString()
     }
@@ -1093,7 +1124,9 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             }
         }
         val cached = CredStore.raw.getString("qz_bills_cache", null)
-        if (!refresh && month == null && !cached.isNullOrBlank()) return cached
+        val cachedAt = CredStore.raw.getLong("qz_bills_at", 0L)
+        if (!refresh && month == null && !cached.isNullOrBlank() &&
+            System.currentTimeMillis() - cachedAt < serviceCacheTtlMs()) return cached
         if (!CredStore.isQzBound()) {
             throw QzClient.QzException(QzClient.QzException.Kind.AUTH, "还没绑定趣智")
         }
@@ -1148,6 +1181,7 @@ class Bridge(private val ctx: Context, private val web: WebView) {
             com.hzu.campus.data.InfoCardStore.publish("wallet", widgetOwner, r.toString())
             CredStore.raw.edit()
             .putString("qz_bills_cache", r.toString())
+            .putLong("qz_bills_at", System.currentTimeMillis())
             .putLong("qz_bills_at", System.currentTimeMillis()).apply() }
             .toString()
     }

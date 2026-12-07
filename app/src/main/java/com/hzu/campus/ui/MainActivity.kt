@@ -34,7 +34,7 @@ class MainActivity : AppCompatActivity() {
             allowContentAccess = true
             useWideViewPort = true
             loadWithOverviewMode = true
-            textZoom = (resources.configuration.fontScale * 100).toInt()
+            textZoom = 100
             // file:// 页面 fetch/XHR 任意 https 源（检查更新 JS 兜底用；仅本 App 私有页面，风险可控）
             @SuppressLint("SetJavaScriptEnabled")
             allowUniversalAccessFromFileURLs = true
@@ -96,7 +96,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 两个桥：数据（Bridge）+ 导航/本地能力（UiBridge）
-        web.addJavascriptInterface(Bridge(this, web), "Android")
+        val bridge = Bridge(this, web)
+        web.addJavascriptInterface(bridge, "Android")
+        // 后台 autoSyncNow 静态桥接：成绩/考试跟随同步间隔刷新
+        com.hzu.campus.net.Bridge.BridgeAccess.host = bridge
         web.addJavascriptInterface(UiBridge(this, web), "Native")
         // 返回键协调桥：JS 决定"退二级页"还是"退 App"
         web.addJavascriptInterface(object : Any() {
@@ -127,24 +130,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        AppAppearance.apply(this)
-        if (::web.isInitialized) {
-            web.settings.textZoom = (resources.configuration.fontScale * 100).toInt()
-            web.evaluateJavascript("window.__appearanceResume && window.__appearanceResume()", null)
-        }
         kotlin.concurrent.thread(name = "reminder-resume") {
             runCatching { ReminderScheduler.dataChanged(applicationContext) }
         }
         if (::web.isInitialized) web.evaluateJavascript("window.__reminderResume && window.__reminderResume()", null)
-    }
-
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        AppAppearance.apply(this)
-        if (::web.isInitialized) {
-            web.settings.textZoom = (newConfig.fontScale * 100).toInt()
-            web.evaluateJavascript("window.__appearanceResume && window.__appearanceResume()", null)
-        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

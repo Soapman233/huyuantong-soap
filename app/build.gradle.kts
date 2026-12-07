@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
@@ -11,8 +11,19 @@ android {
         applicationId = "com.hzu.campus"
         minSdk = 24
         targetSdk = 34
-        versionCode = 84
-        versionName = "1.6.6"
+        versionCode = 88
+        versionName = "1.7.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            // 项目自带 keystore：签名永久固定，不再依赖 ~/.android/debug.keystore
+            // （该文件曾被环境清理过两次，导致每次重装都要卸载旧版）
+            storeFile = file("huyuantong.keystore")
+            storePassword = "huyuantong2026"
+            keyAlias = "huyuantong"
+            keyPassword = "huyuantong2026"
+        }
     }
 
     buildTypes {
@@ -20,7 +31,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")   // 自用：debug 签名直接出 release 包
+            signingConfig = signingConfigs.getByName("release")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("release")   // debug 也用同一签名，方便互相覆盖安装
         }
     }
 

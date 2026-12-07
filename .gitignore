@@ -18,3 +18,4 @@ Thumbs.db
 
 # Preview/debug files
 preview/
+*.keystore
