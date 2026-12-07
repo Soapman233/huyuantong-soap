@@ -14,6 +14,14 @@ const pause = ms => new Promise(r=>setTimeout(r,ms));
 let launchError; child.on('error', e=>{launchError=e;});
 let ws, send, evaluate;
 const errors=[], failures=[], checks=[];
+const contrastSamples = [];
+function luminance(rgb) {
+  const linear = rgb.match(/[\d.]+/g).slice(0,3).map(Number).map(value => {
+    const channel = value / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  });
+  return linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
+}
 let layoutChecks=0;
 try {
   let targets;
@@ -58,6 +66,60 @@ try {
       if (width===390) await screenshot(name);
     }
   }
+  await check('system appearance, course colors and readable text in both themes',async()=>{
+    const setScheme = async value => {
+      await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value}]});
+      await wait(`getComputedStyle(document.documentElement).colorScheme === '${value}'`);
+    };
+    async function checkText(theme, selector, surface) {
+      const [ink,background] = await evaluate(`(()=>{
+        const node=document.querySelector(${JSON.stringify(selector)});
+        const parent=node.closest(${JSON.stringify(surface)});
+        return [getComputedStyle(node).color,getComputedStyle(parent).backgroundColor];
+      })()`);
+      assert.ok(![ink,background].some(color=>color.startsWith('rgba')),selector+' needs an opaque sample');
+      const values=[luminance(ink),luminance(background)].sort((a,b)=>a-b);
+      const ratio=(values[1]+.05)/(values[0]+.05);
+      contrastSamples.push({theme,selector,ratio:Number(ratio.toFixed(2))});
+      assert.ok(ratio>=4.5,`${theme} ${selector}: ${ratio.toFixed(2)}:1`);
+    }
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    for(const theme of ['light','dark']) {
+      await setScheme(theme);
+      for(const name of ['schedule','study','workbench','services','me']) {
+        await tab(name);
+        await layout(theme+'-'+name);
+        const surface=await evaluate("getComputedStyle(document.body).backgroundColor");
+        assert.equal(surface,theme==='dark'?'rgb(20, 23, 28)':'rgb(242, 242, 247)');
+        if(name==='schedule') {
+          await checkText(theme,'.hero-line','.schedule-hero');
+          await checkText(theme,'.blk .bn','.blk');
+          await checkText(theme,'.blk .br','.blk');
+          await checkText(theme,'.pcol i','body');
+          await checkText(theme,'#tabbar button.on','#tabbar');
+          await checkText(theme,'#tabbar button:not(.on)','#tabbar');
+          assert.ok(await evaluate("new Set([...document.querySelectorAll('.blk')].map(b=>getComputedStyle(b).backgroundColor)).size > 1"));
+        }
+        if(name==='services') {
+          await checkText(theme,'.service-value','.card');
+          await checkText(theme,'.service-meta','.card');
+          await checkText(theme,'.mini-btn.refresh','.mini-btn');
+        }
+        if(theme==='dark' && ['schedule','services'].includes(name)) {
+          await evaluate("Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished))");
+          await screenshot(name+'-dark');
+        }
+      }
+    }
+    await tab('schedule'); await click('#scheduleAdd');
+    await input('#acName','自习');
+    await checkText('dark','#acName','#acName');
+    await checkText('dark','#acSave','#acSave');
+    await screenshot('schedule-form-dark');
+    await setScheme('light');
+    assert.equal(await evaluate("document.querySelector('#acName').value"),'自习');
+    await click('#acCancel');
+  });
   await check('schedule hero details, weekend coordinates and add-course entry',async()=>{
     await tab('schedule'); await click('.schedule-hero');
     assert.ok(await evaluate("!!document.querySelector('#closeSheet')"));
@@ -144,6 +206,6 @@ try {
 } catch(e) { failures.push({error:String(e),stack:e.stack}); console.error(e); if(evaluate)console.error('PAGE',await evaluate(`document.querySelector('#page')?.textContent`).catch(()=>'')); process.exitCode=1; }
 finally {
   await writeFile(resolve(out,'chrome.log'),chromeLog);
-  const report={checks,layoutChecks,errors,failures}; await writeFile(resolve(out,'verification.json'),JSON.stringify(report,null,2)); console.log(JSON.stringify(report,null,2));
+  const report={checks,layoutChecks,contrastSamples,errors,failures}; await writeFile(resolve(out,'verification.json'),JSON.stringify(report,null,2)); console.log(JSON.stringify(report,null,2));
   if(send)await send('Browser.close').catch(()=>{}); ws?.close(); child.kill();
 }

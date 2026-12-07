@@ -87,7 +87,7 @@ node scripts/android-ui.verify.mjs
 
 ## 尚需设备验收
 
-`adb devices` 当前没有设备，SDK 没有模拟器系统镜像。本次未执行 APK 安装启动、真实校园账号登录/验证码、第三方 App 跳转、启动器添加与旋转恢复、系统返回手势、软键盘遮挡、TalkBack 和系统最大字号验证。浏览器测试不能替代这些验证。
+初次验收时没有 Android 设备。后续已在 Android 12 模拟器安装 Debug APK 并验证系统外观切换。真实校园账号登录与验证码、第三方 App 跳转、启动器操作、系统返回手势、软键盘遮挡、TalkBack 和系统最大字号仍需设备验收。
 
 交付定位为可安装的功能验收分支，尚不作为已完成真机验收的正式发布版本。CI 状态以对应提交的 GitHub Actions 实际运行结果为准。
 
@@ -100,3 +100,11 @@ node scripts/android-ui.verify.mjs
 - 两个 U净发码入口都提示“已请求发送，短信通常几秒内到达；没收到等 1 分钟再试”，保留冷却和失败反馈。登录页说明服务器地址、学校认证及开启隧道。
 - 等待时间为重试建议，不保证届时恢复或短信必达；不自动重发、不绕过风控。
 - 新增 8 项确定性响应测试及一组双入口页面回归，已进入 Windows / Linux CI。没有使用真实账号、实际发码或主动触发 WAF。
+
+## 深色外观
+
+Android 宿主使用 DayNight 主题。自有网页通过 `color-scheme` 和 `prefers-color-scheme` 跟随系统。主界面保留 WebView，切换外观时可以继续填写课程表单。第三方网页的配色由内容提供方控制。[Android 深色主题](https://developer.android.com/develop/ui/views/theming/darktheme) · [WebView 深色适配](https://developer.android.com/develop/ui/views/layout/webapps/dark-theme)
+
+页面底色、卡片、输入框使用三个亮度层级。课表为同一门课保留相同色系，课程名、地点和“上课中”标签承担识别信息。按钮底色和按钮文字分别设色，余额与上次更新时间也分别检查。正文和小字的验收阈值为 4.5∶1。[WCAG 正文对比度](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum) · [Google I/O 深色主题视频](https://www.youtube.com/watch?v=OCHEjeLC_UY)
+
+`node scripts/android-ui.verify.mjs` 使用正式页面和测试数据运行深浅两种外观。结果写入 `build/android-ui-integration/verification.json`，含每个采样项的对比度。该目录还保存深色课表、服务页和课程表单截图。模拟器验收可在应用前台切换系统深色设置，观察状态栏、页面和底栏是否同步，再切回原始设置。

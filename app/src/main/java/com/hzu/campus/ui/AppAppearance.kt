@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import androidx.core.view.WindowCompat
+import com.hzu.campus.R
 
 /** App-owned preference; system widgets keep their independent per-widget theme. */
 object AppAppearance {
@@ -20,6 +21,17 @@ object AppAppearance {
         Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     fun dark(context: Context): Boolean = mode(context).let { it == "dark" || it == "system" && systemDark(context) }
+
+    // MainActivity and WebActivity retain their WebViews across uiMode changes.
+    fun updateSystemBars(activity: Activity) {
+        val light = activity.resources.getBoolean(R.bool.campus_light_bars)
+        activity.window.statusBarColor = activity.getColor(R.color.campus_bg)
+        activity.window.navigationBarColor = activity.getColor(R.color.campus_navigation_bar)
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
 
     fun apply(activity: Activity) {
         val dark = dark(activity)

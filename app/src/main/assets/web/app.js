@@ -108,11 +108,7 @@
   function todayWeekday() { var d = new Date(Date.now() + 8 * 3600000).getUTCDay(); return d === 0 ? 7 : d; }
 
   // ---------------- 配色 ----------------
-  var PALETTE = [
-    ['#e3ecff', '#c9dbff'], ['#e6f7ee', '#c6ebd8'], ['#fff2e0', '#ffe0bc'],
-    ['#f0e9ff', '#e0d3ff'], ['#e0f4f8', '#c2e8f0'], ['#ffe8ef', '#ffd0dd'],
-    ['#eef7d9', '#dcecb8'], ['#f5eaff', '#ead4ff']
-  ];
+  var PALETTE = ['blue', 'mint', 'peach', 'violet', 'aqua', 'rose', 'lime', 'lilac'];
   function colorFor(name) {
     var h = 0; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) & 0xffff;
     return PALETTE[h % PALETTE.length];
@@ -457,7 +453,6 @@
       var start = Math.max(1, Math.min(s.start, 12));
       var end = Math.max(start, Math.min(s.end, 12));
 
-      var c = colorFor(s.courseName);
       // 正在上的课：今天 + 当前周 + 当前节次在该课范围内
       var isLive = (w === curW && s.weekday === twd &&
                     np >= s.start && np <= s.end);
@@ -465,7 +460,7 @@
       blk.className = 'blk' + (isLive ? ' live' : '');
       blk.style.gridColumn = (s.weekday - firstDay + 2);
       blk.style.gridRow = (start + 1) + ' / ' + (end + 2);   // +1 让过表头行，end+2 是开区间
-      blk.style.background = c[0];
+      blk.style.backgroundColor = 'var(--course-' + colorFor(s.courseName) + ')';
       blk.style.margin = '1px';
 
       var room = (s.classroom || '').split(',')[0];
@@ -595,8 +590,8 @@
 
   function showAddCourse(week, weekday, period) {
     var mask = el(
-      '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
-        '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
+      '<div style="position:fixed;inset:0;background:var(--scrim);z-index:220;display:flex;align-items:flex-end">' +
+        '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
           '<h2 style="margin:0 0 4px;font-size:18px">添加课程</h2>' +
           '<div class="field"><label for="acDay">星期</label><select id="acDay">' +
             ['一','二','三','四','五','六','日'].map(function (day, i) {
@@ -654,8 +649,8 @@
   /** 编辑自定义课程：预填表单，保存=更新对应记录 */
   function showEditCourse(s0) {
     var mask = el(
-      '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
-        '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
+      '<div style="position:fixed;inset:0;background:var(--scrim);z-index:220;display:flex;align-items:flex-end">' +
+        '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
           '<h2 style="margin:0 0 4px;font-size:18px">编辑课程</h2>' +
           '<p class="muted" style="margin:0 0 14px">星期' + s0.weekday + ' · 第 ' + s0.start + ' 节起</p>' +
           '<div class="field"><label>课程名称</label><input id="ecName" value="' + esc(s0.courseName) + '"></div>' +
@@ -720,8 +715,8 @@
 
   function showCourse(s) {
     var mask = el(
-      '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:200;display:flex;align-items:flex-end">' +
-        '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:80vh;overflow:auto">' +
+      '<div style="position:fixed;inset:0;background:var(--scrim);z-index:200;display:flex;align-items:flex-end">' +
+        '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:80vh;overflow:auto">' +
           '<h2 style="margin:0 0 12px;font-size:18px">' + esc(s.courseName) + '</h2>' +
           '<div class="row"><div class="main"><div class="t1">教师</div></div><div class="sub">' + esc(s.teacher || '—') + '</div></div>' +
           '<div class="row"><div class="main"><div class="t1">教室</div></div><div class="sub">' + esc(s.classroom || '—') + '</div></div>' +
@@ -1602,7 +1597,7 @@
       var field = el(
         '<div class="field"><input id="roomCodeIn" type="text" placeholder="3-04-018 或 030418" ' +
         'autocomplete="off" style="width:100%;height:46px;border:0;border-radius:12px;' +
-        'background:#f0f5fd;padding:0 14px;font-size:16px;color:var(--text);outline:none;' +
+        'background:var(--field);padding:0 14px;font-size:16px;color:var(--text);outline:none;' +
         'border:1.5px solid transparent"></div>'
       );
       body.appendChild(field);
@@ -1635,7 +1630,7 @@
       function showResult(d) {
         result.innerHTML = '';
         var box = el(
-          '<div style="background:#eef4ff;border-radius:12px;padding:14px">' +
+          '<div style="background:var(--accent-soft);border-radius:12px;padding:14px">' +
             '<div style="display:flex;align-items:baseline;gap:8px">' +
               '<span style="font-size:26px;font-weight:700;color:var(--accent)">' + esc(d.total) + '</span>' +
               '<span class="muted">元 · 电费余额</span>' +
@@ -1706,7 +1701,7 @@
       function field(labelText, id) {
         return el('<div class="field"><label>' + labelText + '</label>' +
           '<select id="' + id + '" style="width:100%;height:46px;border:0;border-radius:12px;' +
-          'background:#f0f5fd;padding:0 10px;font-size:15px;color:var(--text);outline:none">' +
+          'background:var(--field);padding:0 10px;font-size:15px;color:var(--text);outline:none">' +
           '<option value="">加载中…</option></select></div>');
       }
       wrap.appendChild(field('校区', 'selArea'));
@@ -2184,8 +2179,8 @@
 
     sec.querySelector('#mwAdd').onclick = function () {
       var mask = el(
-        '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
-          '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow-y:auto">' +
+        '<div style="position:fixed;inset:0;background:var(--scrim);z-index:220;display:flex;align-items:flex-end">' +
+          '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow-y:auto">' +
             '<h2 style="margin:0 0 14px;font-size:18px">添加作业</h2>' +
             '<div class="field"><label>作业内容</label><input id="mwTitle" placeholder="如：交读书报告"></div>' +
             '<div class="field"><label>备注（可选）</label><input id="mwNote" placeholder="补充说明"></div>' +
@@ -2294,7 +2289,7 @@
     p.appendChild(el(
       '<div class="card">' +
         '<div class="row" style="border:0;padding-top:0">' +
-          '<div style="width:48px;height:48px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:19px">' +
+          '<div style="width:48px;height:48px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:700;font-size:19px">' +
             esc((st.name || '?').slice(0, 1)) +
           '</div>' +
           '<div class="main">' +
@@ -2476,9 +2471,9 @@
     var old = document.getElementById('updDialog');
     if (old) old.remove();
     var mask = el(
-      '<div id="updDialog" style="position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:999;' +
+      '<div id="updDialog" style="position:fixed;inset:0;background:var(--scrim);z-index:999;' +
         'display:flex;align-items:flex-end;justify-content:center">' +
-        '<div style="background:#fff;border-radius:18px 18px 0 0;padding:20px 20px 26px;width:100%;max-width:480px">' +
+        '<div style="background:var(--card);border-radius:18px 18px 0 0;padding:20px 20px 26px;width:100%;max-width:480px">' +
           '<div style="font-size:18px;font-weight:700;margin-bottom:4px">发现新版本 v' + esc(d.version) + '</div>' +
           '<div class="muted" style="margin-bottom:12px">更新内容：</div>' +
           '<div style="max-height:180px;overflow-y:auto">' +
@@ -2995,8 +2990,8 @@
     if (!c) { toast('记录不存在'); return; }
     var days = ['周一','周二','周三','周四','周五','周六','周日'];
     var mask = el(
-      '<div style="position:fixed;inset:0;background:rgba(10,18,32,.4);z-index:220;display:flex;align-items:flex-end">' +
-        '<div style="background:#fff;width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
+      '<div style="position:fixed;inset:0;background:var(--scrim);z-index:220;display:flex;align-items:flex-end">' +
+        '<div style="background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto">' +
           '<h2 style="margin:0 0 4px;font-size:18px">编辑课程</h2>' +
           '<div class="field"><label>课程名称</label><input id="ecN" value="' + esc(c.courseName) + '"></div>' +
           '<div class="field"><label>星期几</label><select id="ecD">' +
